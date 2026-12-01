@@ -3,12 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { useGame } from '../game/useGame'
 import {
   assets,
-  defenseBudget,
-  defenses,
-  strideRedoPenalty,
   componentNotes,
   strideCategories,
   strideTargets,
+  teamEffortBudget,
   trustBoundaries,
   vulnerabilities,
   type AssetId,
@@ -33,7 +31,6 @@ export default function BlueView() {
   const navigate = useNavigate()
   const {
     game,
-    remainingBudget,
     canConfirmStride,
     canLockDefenses,
     identifyAsset,
@@ -42,7 +39,7 @@ export default function BlueView() {
     confirmStride,
     redoStride,
     confirmVulnerability,
-    toggleDefense,
+    setMitigationPoints,
     lockDefenses,
   } = useGame()
   const [activeNote, setActiveNote] = useState<AssetId | null>(null)
@@ -85,6 +82,7 @@ export default function BlueView() {
     return game.strideAssessments[`${assetId}:${category}`] === 'threat'
       && game.strideAssessments[`${boundaryId}:${category}`] === 'threat'
   })
+  const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#18251f] text-[#f4efdf]">
@@ -99,8 +97,8 @@ export default function BlueView() {
             <p className="text-lg font-bold text-[#f2e8ca]">{game.identifiedAssets.length}<span className="text-[#9ca79a]"> / {assets.length}</span></p>
           </div>
           <div className="border-l border-[#697468] pl-4 text-right">
-            <p className="text-[10px] text-[#b9a879]">DEFENSE BUDGET</p>
-            <p className="text-lg font-bold text-[#f2e8ca]">{remainingBudget}<span className="text-[#9ca79a]"> / {defenseBudget - (game.strideRedoUsed ? strideRedoPenalty : 0)}</span></p>
+            <p className="text-[10px] text-[#b9a879]">BLUE TEAM SCORE</p>
+            <p className="text-lg font-bold text-[#f2e8ca]">{game.blueScore}</p>
           </div>
         </div>
       </header>
@@ -130,7 +128,7 @@ export default function BlueView() {
                 <li><span className="font-mono text-[#f0dca8]">01</span> Decompose the business into four DFD components.</li>
                 <li><span className="font-mono text-[#f0dca8]">02</span> Draw all four trust boundaries on the diagram.</li>
                 <li><span className="font-mono text-[#f0dca8]">03</span> Assess each STRIDE category for every component and boundary.</li>
-                <li><span className="font-mono text-[#f0dca8]">04</span> Choose which mitigations to fund.</li>
+                <li><span className="font-mono text-[#f0dca8]">04</span> Allocate effort points to every component and boundary.</li>
               </ol>
             </aside>
           </section>
@@ -376,9 +374,7 @@ export default function BlueView() {
                   {game.strideLocked ? (
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-xs text-[#a9d19f]">STRIDE choices confirmed and locked · {detectedVulnerabilities.length} of {vulnerabilities.length} scenario risks surfaced</p>
-                      {game.strideRedoUsed && (
-                        <span className="font-mono text-[9px] text-[#e3a99a]">REDO USED · {strideRedoPenalty}-POINT DEDUCTION</span>
-                      )}
+                      {game.strideRedoUsed && <span className="font-mono text-[9px] text-[#e3a99a]">REDO USED</span>}
                     </div>
                   ) : (
                     <button
@@ -438,13 +434,13 @@ export default function BlueView() {
                 )}
                 {game.strideLocked && detectedVulnerabilities.length < vulnerabilities.length && !game.strideRedoUsed && (
                   <div className="mt-4 border-t border-[#5f7065] pt-4">
-                    <p className="text-xs leading-5 text-[#d0d8ce]">Some scenario risks were not surfaced. You may redo the STRIDE table once; doing so clears its choices, risk confirmations, and selected mitigations.</p>
+                    <p className="text-xs leading-5 text-[#d0d8ce]">Some scenario risks were not surfaced. You may redo the STRIDE table once; doing so clears its choices, risk confirmations, and mitigation allocations.</p>
                     <button
                       type="button"
                       onClick={redoStride}
                       className="mt-3 border border-[#e3a99a] bg-[#633d35] px-3 py-2 text-xs font-bold text-[#ffe0d7] hover:bg-[#75493f]"
                     >
-                      REDO STRIDE REVIEW · DEDUCT {strideRedoPenalty} DEFENSE POINTS
+                      REDO STRIDE REVIEW
                     </button>
                   </div>
                 )}
@@ -453,35 +449,35 @@ export default function BlueView() {
               <section className="mt-5 border border-[#87968c] bg-[#202d28]/90 p-4">
                 <div className="mb-3 flex items-end justify-between border-b border-[#5f7065] pb-2">
                   <div>
-                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">DEFENSE BUDGET / {game.strideRedoUsed ? defenseBudget - strideRedoPenalty : defenseBudget} POINTS</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select mitigations to fund</h2>
+                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">MITIGATION EFFORT</p>
+                      <h2 className="text-sm font-bold text-[#f0e8d3]">Allocate points to every component and boundary</h2>
                   </div>
-                  <p className="font-mono text-sm font-bold text-[#f0dca8]">{remainingBudget} <span className="text-[9px] font-normal text-[#b9a879]">LEFT</span></p>
+                    <p className="font-mono text-sm font-bold text-[#f0dca8]">EFFORT LEFT {teamEffortBudget - mitigationEffortSpent} / {teamEffortBudget}</p>
                 </div>
-                <div className="grid gap-2 md:grid-cols-2">
-                  {defenses.map((defense) => {
-                    const vulnerability = vulnerabilities.find(({ id }) => id === defense.vulnerabilityId)
-                    const findingConfirmed = game.identifiedVulnerabilities.includes(defense.vulnerabilityId)
-                    const selected = game.selectedDefenses.includes(defense.id)
-                    const overBudget = !selected && defense.cost > remainingBudget
+                  <p className="mb-3 text-[10px] leading-4 text-[#b6c0b3]">Allocate exactly {teamEffortBudget} points total across all eight mitigations to unlock the handoff. Each finding uses its component and boundary effort together.</p>
+                  <div className="grid gap-2 md:grid-cols-2">
+                    {strideTargets.map((target) => {
                     return (
-                      <button
-                        key={defense.id}
-                        type="button"
-                        onClick={() => toggleDefense(defense.id)}
-                        disabled={!findingConfirmed || overBudget || game.phase !== 'preparation'}
-                        aria-pressed={selected}
-                        className={`w-full border p-3 text-left transition ${selected ? 'border-[#a9c997] bg-[#34483b]' : 'border-[#58685f] bg-[#17231f] enabled:hover:border-[#c9bd8d] disabled:opacity-45'}`}
-                      >
-                        <span className="flex items-start justify-between gap-3">
+                        <label key={target.id} className="flex items-center justify-between gap-3 border border-[#58685f] bg-[#17231f] p-3">
                           <span>
-                            <span className="block text-xs font-bold text-[#f1ead8]">{defense.name}</span>
-                            <span className="mt-1 block text-[10px] leading-4 text-[#c4cec4]">{defense.description}</span>
-                            <span className="mt-1 block font-mono text-[9px] text-[#b9a879]">COVERS {vulnerability?.id}</span>
+                            <span className="block font-mono text-[9px] text-[#b9a879]">{target.kind} MITIGATION</span>
+                            <span className="mt-1 block text-xs font-bold text-[#f1ead8]">{target.name}</span>
                           </span>
-                          <span className="shrink-0 font-mono text-xs font-bold text-[#f0dca8]">{defense.cost} PTS</span>
-                        </span>
-                      </button>
+                          <span className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
+                            <input
+                              type="number"
+                              min="0"
+                              max={teamEffortBudget - mitigationEffortSpent + game.mitigationPoints[target.id]}
+                              step="1"
+                              value={game.mitigationPoints[target.id]}
+                              onChange={(event) => setMitigationPoints(target.id, Number(event.currentTarget.value))}
+                              disabled={!game.strideLocked || game.phase !== 'preparation' || game.stage !== 'blue'}
+                              aria-label={`${target.name} mitigation effort points`}
+                              className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca] disabled:opacity-50"
+                            />
+                            PTS
+                          </span>
+                        </label>
                     )
                   })}
                 </div>
@@ -491,12 +487,10 @@ export default function BlueView() {
                   disabled={!canLockDefenses}
                   className="mt-4 w-full border border-[#f0dca8] bg-[#d6c18d] px-3 py-3 text-xs font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40"
                 >
-                  {game.identifiedVulnerabilities.length === 0 && game.selectedDefenses.length === 0
-                    ? 'PASS TO RED TEAM WITHOUT FUNDED MITIGATIONS'
-                    : 'CONFIRM FUNDED MITIGATIONS AND PASS TO RED TEAM'}
+                  PASS MITIGATION ALLOCATIONS TO RED TEAM
                 </button>
                 <p className="mt-2 text-[10px] leading-4 text-[#b6c0b3]">
-                  Complete the component and boundary diagram, lock all STRIDE choices, confirm the risks you found, and select funded mitigations within your {game.strideRedoUsed ? defenseBudget - strideRedoPenalty : defenseBudget}-point budget. You may proceed without finding every risk.
+                  Complete the diagram and STRIDE review, confirm the risks you found, then assign effort points to each component and boundary. You may proceed without finding every risk.
                 </p>
               </section>
             </section>

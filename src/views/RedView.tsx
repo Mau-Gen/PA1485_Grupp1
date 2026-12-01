@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useGame } from '../game/useGame'
-import { assets, maxAttackSelections, vulnerabilities, type VulnerabilityId } from '../game/gameData'
+import { assets, maxAttackSelections, minimumAttackEffort, teamEffortBudget, vulnerabilities, type VulnerabilityId } from '../game/gameData'
 
 type DesktopWindow = 'terminal' | VulnerabilityId
 
@@ -10,10 +10,16 @@ export default function RedView() {
   const [lines, setLines] = useState([
     'THREMOLIA RED TEAM WORKSTATION  v1.4',
     'Isolated training environment. No external systems are contacted.',
-    'Preparation: ping, scan <host>, list, inspect <id>, select <id>.',
+    'Preparation: ping, scan <host>, list, inspect <id>, select <id>. Attack: attack <id> <points>. Share 100 effort across all attacks.',
   ])
   const terminalOutputRef = useRef<HTMLDivElement>(null)
   const { game, discoverAssets, discoverVulnerabilities, selectAttack, beginAttackPhase, resolveAttack } = useGame()
+  const spentAttackEffort = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
+  const pendingAttacks = game.selectedAttacks.length - game.attackResults.length
+  const maxAttackPoints = Math.max(0, teamEffortBudget - spentAttackEffort - Math.max(0, pendingAttacks - 1) * minimumAttackEffort)
+  const minAttackPoints = pendingAttacks === 1
+    ? teamEffortBudget - spentAttackEffort
+    : minimumAttackEffort
 
   useEffect(() => {
     const output = terminalOutputRef.current
@@ -33,7 +39,7 @@ export default function RedView() {
     let response: string[]
 
     if (action === 'help') {
-      response = ['ping | assets | scan <IP-or-host> | list | inspect <VULN-ID> | select <VULN-ID>', 'status | phase attack | attack <VULN-ID>']
+      response = ['ping | assets | scan <IP-or-host> | list | inspect <VULN-ID> | select <VULN-ID>', 'status | phase attack | attack <VULN-ID> <POINTS: 1 to available>']
     } else if (action === 'ping') {
       if (game.phase !== 'preparation') {
         response = ['Asset discovery is only available during preparation.']
@@ -95,12 +101,14 @@ export default function RedView() {
         `Vulnerabilities identified: ${game.discoveredVulnerabilities.length}`,
         `Selected attacks: ${game.selectedAttacks.length ? game.selectedAttacks.join(', ') : 'none'}`,
         `Attacks simulated: ${game.attackResults.length}`,
+        `Attack effort spent: ${spentAttackEffort} / ${teamEffortBudget}`,
+        `Effort available for this attack: ${maxAttackPoints}`,
       ]
     } else if (action === 'phase' && args[0]?.toLowerCase() === 'attack') {
       if (game.selectedAttacks.length === 0) {
         response = ['Select at least one briefing before starting the attack phase.']
       } else if (beginAttackPhase()) {
-        response = ['Attack phase started. Use "attack <ID>" to run a local simulation.']
+        response = ['Attack phase started. Use "attack <ID> <POINTS>" to run each local simulation.']
       } else {
         response = ['The attack phase cannot start in the current game state.']
       }
@@ -110,10 +118,14 @@ export default function RedView() {
       } else if (!item || !game.selectedAttacks.includes(item.id)) {
         response = ['That ID is not in the operation plan. Use "status" to review your selections.']
       } else {
-        const result = resolveAttack(item.id)
+        const attackPoints = Number(args[1])
+        const result = args[1] !== undefined && Number.isInteger(attackPoints)
+          && attackPoints >= minAttackPoints && attackPoints <= maxAttackPoints
+          ? resolveAttack(item.id, attackPoints)
+          : null
         response = result
-          ? [`${item.attackName}: ${result.status.toUpperCase()}.`, 'Local simulation complete. No external system was contacted.']
-          : [`${item.id} has already been simulated.`]
+          ? ['Attack simulation recorded. Outcome is withheld until the round report.', 'Local simulation complete. No external system was contacted.']
+          : [`Use "attack ${item.id} <POINTS>" with ${minAttackPoints} to ${maxAttackPoints} points available for this attack. Spend all remaining effort on the final attack. The attack may already have been simulated.`]
       }
     } else {
       response = ['Unknown command. Type "help" for the command list.']
@@ -136,6 +148,7 @@ export default function RedView() {
             <p className="text-[10px] text-[#b8e5d3]">THREMOLIA SYSTEMS / TRAINING NODE 04</p>
           </div>
           <div className="text-right text-[10px] leading-4 text-[#d7f5e8]">
+            <div>EFFORT: {spentAttackEffort} / {teamEffortBudget} USED</div>
             <div>NETWORK: ISOLATED</div>
             <div>HOSTS: {game.discoveredAssets.length}/{assets.length} FOUND</div>
             <div>PHASE: <span className={game.phase === 'attack' ? 'text-[#ffb2a5]' : 'text-[#fff3bc]'}>{game.phase.toUpperCase()}</span></div>
@@ -220,7 +233,7 @@ export default function RedView() {
                       BEGIN ATTACK PHASE
                     </button>
                   )}
-                  {game.phase === 'attack' && <p className="mt-2 shrink-0 border-t border-[#315238] pt-2 text-[10px] text-[#ffe1d4]">Run <code>attack &lt;VULN-ID&gt;</code> for each selected option.</p>}
+                  {game.phase === 'attack' && <p className="mt-2 shrink-0 border-t border-[#315238] pt-2 text-[10px] text-[#ffe1d4]">{pendingAttacks} attacks left · {spentAttackEffort}/{teamEffortBudget} effort used · {minAttackPoints}–{maxAttackPoints} points on this attack. Spend all remaining effort on the final attack.</p>}
                 </div>
               ) : currentBriefing ? (
                 <article className="min-h-0 flex-1 overflow-y-auto border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#fffdf5] p-4 sm:p-6">

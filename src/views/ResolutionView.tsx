@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom'
 import { useGame } from '../game/useGame'
-import { assets, defenseBudget, defenses, strideRedoPenalty, vulnerabilities } from '../game/gameData'
+import { assets, strideTargets, teamEffortBudget, trustBoundaries, vulnerabilities } from '../game/gameData'
 
 export default function ResolutionView() {
-  const { game, remainingBudget } = useGame()
-  const blocked = game.attackResults.filter(({ status }) => status === 'blocked').length
-  const succeeded = game.attackResults.filter(({ status }) => status === 'succeeded').length
+  const { game } = useGame()
+  const blueWins = game.attackResults.filter(({ status }) => status === 'blue').length
+  const redWins = game.attackResults.filter(({ status }) => status === 'red').length
+  const blueEffortSpent = Object.values(game.mitigationPoints).reduce((sum, points) => sum + points, 0)
+  const redEffortSpent = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
 
   return (
     <div className="h-full overflow-y-auto bg-[#17231e] p-4 text-[#f4efdf] sm:p-8">
@@ -13,48 +15,68 @@ export default function ResolutionView() {
         <header className="mb-6 border-b border-[#65766a] pb-4">
           <p className="font-mono text-[10px] tracking-[0.18em] text-[#c7b78b]">THREMOLIA / ROUND REPORT</p>
           <h1 className="mt-2 text-2xl font-bold text-[#f2e8ca] sm:text-3xl">Exercise results</h1>
-          <p className="mt-2 text-sm text-[#c0c9bd]">Red’s attack simulations resolved against Blue’s locked defenses.</p>
+          <p className="mt-2 text-sm text-[#c0c9bd]">Each attack was compared with the mitigation effort assigned to its component and trust boundary.</p>
         </header>
 
         <section className="grid gap-4 sm:grid-cols-2">
           <article className="border border-[#63796a] border-t-4 border-t-[#81a2c4] bg-[#202d28] p-5">
             <h2 className="text-lg font-bold text-[#a9c7e1]">Blue Team</h2>
             <dl className="mt-4 space-y-2 text-sm text-[#d0d8ce]">
-              <div className="flex justify-between gap-3"><dt>Defense budget left</dt><dd className="font-mono text-white">{remainingBudget} / {defenseBudget - (game.strideRedoUsed ? strideRedoPenalty : 0)} pts</dd></div>
-              {game.strideRedoUsed && <div className="flex justify-between gap-3"><dt>STRIDE redo penalty</dt><dd className="font-mono text-[#e3a99a]">−{strideRedoPenalty} pts</dd></div>}
+              <div className="flex justify-between gap-3"><dt>Final score</dt><dd className="font-mono text-white">{game.blueScore}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Mitigation effort used</dt><dd className="font-mono text-white">{blueEffortSpent} / {teamEffortBudget}</dd></div>
               <div className="flex justify-between gap-3"><dt>Confirmed findings</dt><dd className="font-mono text-white">{game.identifiedVulnerabilities.length}</dd></div>
-              <div className="flex justify-between gap-3"><dt>Attacks blocked</dt><dd className="font-mono text-[#a9d19f]">{blocked}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Attacks won</dt><dd className="font-mono text-[#a9d19f]">{blueWins}</dd></div>
             </dl>
           </article>
 
           <article className="border border-[#63796a] border-t-4 border-t-[#c08070] bg-[#202d28] p-5">
             <h2 className="text-lg font-bold text-[#e3a99a]">Red Team</h2>
             <dl className="mt-4 space-y-2 text-sm text-[#d0d8ce]">
+              <div className="flex justify-between gap-3"><dt>Final score</dt><dd className="font-mono text-white">{game.redScore}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Attack effort used</dt><dd className="font-mono text-white">{redEffortSpent} / {teamEffortBudget}</dd></div>
               <div className="flex justify-between gap-3"><dt>Attack options selected</dt><dd className="font-mono text-white">{game.selectedAttacks.length}</dd></div>
               <div className="flex justify-between gap-3"><dt>Simulations completed</dt><dd className="font-mono text-white">{game.attackResults.length}</dd></div>
-              <div className="flex justify-between gap-3"><dt>Successful intrusions</dt><dd className="font-mono text-[#e3a99a]">{succeeded}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Attacks won</dt><dd className="font-mono text-[#e3a99a]">{redWins}</dd></div>
             </dl>
           </article>
         </section>
 
         <section className="mt-5 border border-[#63796a] bg-[#202d28] p-5">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Attack simulation log</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Blue Team mitigation allocations</h2>
+            <span className="font-mono text-xs text-[#c7b78b]">{blueEffortSpent} / {teamEffortBudget} PTS</span>
+          </div>
+          <div className="mt-3 grid gap-x-8 md:grid-cols-2">
+            {strideTargets.map((target) => (
+              <div key={target.id} className="flex items-center justify-between gap-3 border-t border-[#44564b] py-3">
+                <div>
+                  <p className="font-mono text-[9px] text-[#aebaae]">{target.kind}</p>
+                  <p className="text-sm font-semibold text-[#f0eadb]">{target.name}</p>
+                </div>
+                <span className="shrink-0 font-mono text-sm text-white">{game.mitigationPoints[target.id]} pts</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-5 border border-[#63796a] bg-[#202d28] p-5">
+          <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Red Team attack simulation log</h2>
           <div className="mt-3 divide-y divide-[#44564b]">
             {game.attackResults.map((result) => {
               const vulnerability = vulnerabilities.find(({ id }) => id === result.vulnerabilityId)
               const asset = vulnerability && assets.find(({ id }) => id === vulnerability.assetId)
-              const defense = defenses.find(({ id, vulnerabilityId }) => {
-                return vulnerabilityId === result.vulnerabilityId && game.selectedDefenses.includes(id)
-              })
+              const boundary = vulnerability && trustBoundaries.find(({ id }) => id === vulnerability.boundaryId)
+              const componentEffort = vulnerability ? game.mitigationPoints[vulnerability.assetId] : 0
+              const boundaryEffort = vulnerability ? game.mitigationPoints[vulnerability.boundaryId] : 0
               return (
                 <article key={result.vulnerabilityId} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="font-mono text-[10px] text-[#aebaae]">{result.vulnerabilityId} · {asset?.name} · {asset?.address}</p>
+                    <p className="font-mono text-[10px] text-[#aebaae]">{result.vulnerabilityId} · {asset?.name} · {boundary?.name}</p>
                     <h3 className="text-sm font-semibold text-[#f0eadb]">{vulnerability?.attackName}</h3>
-                    <p className="text-xs text-[#b8c4b8]">{result.status === 'blocked' ? defense?.name ?? 'Selected mitigation' : 'No selected mitigation covered this vulnerability.'}</p>
+                    <p className="text-xs leading-5 text-[#b8c4b8]">Red attack effort: {result.attackPoints} pts · Blue defended {asset?.name}: {componentEffort} pts and {boundary?.name}: {boundaryEffort} pts · combined: {result.defensePoints} pts</p>
                   </div>
-                  <span className={`font-mono text-xs font-bold ${result.status === 'blocked' ? 'text-[#a9d19f]' : 'text-[#e3a99a]'}`}>
-                    {result.status.toUpperCase()}
+                  <span className={`font-mono text-xs font-bold ${result.status === 'blue' ? 'text-[#a9d19f]' : result.status === 'red' ? 'text-[#e3a99a]' : 'text-[#f0dca8]'}`}>
+                    {result.status === 'draw' ? 'DRAW · NO POINTS' : `${result.status.toUpperCase()} +${result.pointsAwarded}`}
                   </span>
                 </article>
               )
@@ -63,7 +85,7 @@ export default function ResolutionView() {
         </section>
 
         <div className="mt-5 flex flex-col gap-4 border-t border-[#65766a] pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-[#aebaae]">Defenses selected: {game.selectedDefenses.map((id) => defenses.find((defense) => defense.id === id)?.name).filter(Boolean).join(', ') || 'None'}.</p>
+          <p className="text-xs text-[#aebaae]">Each attack’s score award equals the difference between attack points and combined component/boundary mitigation effort.</p>
           <Link to="/" className="self-start border border-[#f0dca8] bg-[#d6c18d] px-4 py-2 text-sm font-bold text-[#1e2b23] hover:bg-[#f0dfad]">Start a new round</Link>
         </div>
       </main>
