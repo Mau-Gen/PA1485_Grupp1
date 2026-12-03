@@ -1,12 +1,15 @@
 import { createContext } from 'react'
-import type { AssetId, BoundaryId, DefenseId, StrideCategory, StrideTargetId, VulnerabilityId } from './gameData'
+import type { AssetId, BoundaryId, StrideCategory, StrideTargetId, VulnerabilityId } from './gameData'
 
 export type GamePhase = 'preparation' | 'attack' | 'complete'
 export type GameStage = 'blue' | 'red'
 
 export type AttackResult = {
   vulnerabilityId: VulnerabilityId
-  status: 'blocked' | 'succeeded'
+  status: 'blue' | 'red' | 'draw'
+  attackPoints: number
+  defensePoints: number
+  pointsAwarded: number
 }
 
 export type GameState = {
@@ -18,7 +21,9 @@ export type GameState = {
   strideLocked: boolean
   strideRedoUsed: boolean
   identifiedVulnerabilities: VulnerabilityId[]
-  selectedDefenses: DefenseId[]
+  mitigationPoints: Record<StrideTargetId, number>
+  blueScore: number
+  redScore: number
   discoveredAssets: AssetId[]
   discoveredVulnerabilities: VulnerabilityId[]
   selectedAttacks: VulnerabilityId[]
@@ -27,7 +32,6 @@ export type GameState = {
 
 export type GameContextValue = {
   game: GameState
-  remainingBudget: number
   canConfirmStride: boolean
   canLockDefenses: boolean
   identifyAsset: (assetId: AssetId) => void
@@ -36,13 +40,13 @@ export type GameContextValue = {
   confirmStride: () => boolean
   redoStride: () => boolean
   confirmVulnerability: (vulnerabilityId: VulnerabilityId) => void
-  toggleDefense: (defenseId: DefenseId) => void
+  setMitigationPoints: (targetId: StrideTargetId, points: number) => void
   lockDefenses: () => boolean
   discoverAssets: () => void
   discoverVulnerabilities: (assetId: AssetId) => VulnerabilityId[]
   selectAttack: (vulnerabilityId: VulnerabilityId) => boolean
   beginAttackPhase: () => boolean
-  resolveAttack: (vulnerabilityId: VulnerabilityId) => AttackResult | null
+  resolveAttack: (vulnerabilityId: VulnerabilityId, attackPoints: number) => AttackResult | null
   resetGame: () => void
 }
 

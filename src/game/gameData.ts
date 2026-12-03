@@ -129,28 +129,8 @@ export const vulnerabilities = [
 
 export type VulnerabilityId = (typeof vulnerabilities)[number]['id']
 
-export const defenses = [
-  { id: 'checkout-authorization', name: 'Authorize register actions', cost: 4, vulnerabilityId: 'POS-01', description: 'Require staff authorization and transaction checks for price changes and refunds.' },
-  { id: 'checkout-message-signing', name: 'Sign checkout commands', cost: 3, vulnerabilityId: 'POS-01', description: 'Cryptographically verify register commands before processing price changes.' },
-  { id: 'checkout-audit-log', name: 'Keep tamper-evident till logs', cost: 3, vulnerabilityId: 'POS-02', description: 'Record staff identity and approval details in an append-only transaction log.' },
-  { id: 'checkout-refund-review', name: 'Review exceptional refunds', cost: 2, vulnerabilityId: 'POS-02', description: 'Require a second staff approval for high-value refunds and overrides.' },
-  { id: 'sensor-authentication', name: 'Authenticate sensor devices', cost: 3, vulnerabilityId: 'COLD-01', description: 'Enroll sensors with unique credentials and reject untrusted readings.' },
-  { id: 'sensor-signed-readings', name: 'Sign temperature readings', cost: 4, vulnerabilityId: 'COLD-01', description: 'Verify signed readings and alert staff when a sensor identity is unknown.' },
-  { id: 'cold-chain-failover', name: 'Add local alarm failover', cost: 3, vulnerabilityId: 'COLD-02', description: 'Trigger an on-site audible alert if the central monitoring path is unavailable.' },
-  { id: 'cold-chain-segmentation', name: 'Segment sensor networks', cost: 4, vulnerabilityId: 'COLD-02', description: 'Isolate control traffic and prioritize temperature alerts during network congestion.' },
-  { id: 'supplier-validation', name: 'Validate supplier updates', cost: 4, vulnerabilityId: 'STOCK-01', description: 'Verify supplier messages and constrain stock changes to expected delivery data.' },
-  { id: 'stock-anomaly-checks', name: 'Flag unusual stock changes', cost: 2, vulnerabilityId: 'STOCK-01', description: 'Compare delivery quantities with purchase orders and require review of anomalies.' },
-  { id: 'supplier-mutual-auth', name: 'Authenticate supplier connections', cost: 4, vulnerabilityId: 'STOCK-02', description: 'Use mutual authentication to verify supplier systems before exchanging updates.' },
-  { id: 'supplier-credential-rotation', name: 'Rotate supplier credentials', cost: 3, vulnerabilityId: 'STOCK-02', description: 'Issue separate partner credentials and revoke or rotate them on a schedule.' },
-  { id: 'loyalty-access', name: 'Restrict loyalty data access', cost: 5, vulnerabilityId: 'LOYAL-01', description: 'Apply least-privilege access and encrypt customer records.' },
-  { id: 'loyalty-tokenization', name: 'Tokenize analytics records', cost: 3, vulnerabilityId: 'LOYAL-01', description: 'Use tokenized customer references in services that do not need direct identifiers.' },
-  { id: 'loyalty-service-identity', name: 'Scope integration identities', cost: 4, vulnerabilityId: 'LOYAL-02', description: 'Give synchronization services non-admin identities with only the permissions they need.' },
-  { id: 'loyalty-admin-review', name: 'Review privileged access', cost: 3, vulnerabilityId: 'LOYAL-02', description: 'Separate administrative credentials and regularly review privileged access grants.' },
-] as const
-
-export type DefenseId = (typeof defenses)[number]['id']
-export const defenseBudget = 12
-export const strideRedoPenalty = 2
+export const teamEffortBudget = 100
+export const minimumAttackEffort = 1
 export const maxAttackSelections = 3
 
 export const componentNotes: { assetId: AssetId; subject: string; note: string; marker: string }[] = [

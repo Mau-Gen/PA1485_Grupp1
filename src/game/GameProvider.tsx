@@ -1,6 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { assets, defenseBudget, defenses, maxAttackSelections, strideCategories, strideRedoPenalty, strideTargets, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type DefenseId, type StrideCategory, type StrideTargetId, type VulnerabilityId } from './gameData'
+import { assets, maxAttackSelections, minimumAttackEffort, strideCategories, strideTargets, teamEffortBudget, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type StrideCategory, type StrideTargetId, type VulnerabilityId } from './gameData'
 import { GameContext, type AttackResult, type GameState } from './gameContext'
+
+function emptyMitigations(): Record<StrideTargetId, number> {
+  return Object.fromEntries(strideTargets.map(({ id }) => [id, 0])) as Record<StrideTargetId, number>
+}
 
 function createInitialGame(): GameState {
   return {
@@ -12,7 +16,9 @@ function createInitialGame(): GameState {
     strideLocked: false,
     strideRedoUsed: false,
     identifiedVulnerabilities: [],
-    selectedDefenses: [],
+    mitigationPoints: emptyMitigations(),
+    blueScore: 0,
+    redScore: 0,
     discoveredAssets: [],
     discoveredVulnerabilities: [],
     selectedAttacks: [],
@@ -22,13 +28,9 @@ function createInitialGame(): GameState {
 
 export function GameProvider({ children }: { children: ReactNode }) {
   const [game, setGame] = useState(createInitialGame)
-  const spentBudget = game.selectedDefenses.reduce((sum, defenseId) => {
-    return sum + (defenses.find(({ id }) => id === defenseId)?.cost ?? 0)
-  }, 0)
-  const effectiveBudget = defenseBudget - (game.strideRedoUsed ? strideRedoPenalty : 0)
-  const remainingBudget = effectiveBudget - spentBudget
   const hasCompleteDiagram = game.identifiedAssets.length === assets.length
     && game.identifiedBoundaries.length === trustBoundaries.length
+  const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
   const hasCompleteStrideAssessment = strideTargets.every(({ id }) => strideCategories.every(({ id: category }) => game.strideAssessments[`${id}:${category}`]))
   const canConfirmStride = hasCompleteDiagram
     && hasCompleteStrideAssessment
@@ -38,7 +40,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const canLockDefenses = game.strideLocked
     && game.identifiedAssets.length === assets.length
     && game.identifiedBoundaries.length === trustBoundaries.length
-    && (game.selectedDefenses.length > 0 || game.identifiedVulnerabilities.length === 0)
+    && strideTargets.every(({ id }) => Number.isInteger(game.mitigationPoints[id]))
+    && mitigationEffortSpent === teamEffortBudget
     && game.stage === 'blue'
     && game.phase === 'preparation'
 
@@ -82,7 +85,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       strideLocked: false,
       strideRedoUsed: true,
       identifiedVulnerabilities: [],
-      selectedDefenses: [],
+      mitigationPoints: emptyMitigations(),
     }))
     return true
   }
@@ -101,22 +104,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       : { ...current, identifiedVulnerabilities: [...current.identifiedVulnerabilities, vulnerabilityId] })
   }
 
-  function toggleDefense(defenseId: DefenseId) {
-    const defense = defenses.find(({ id }) => id === defenseId)
-    if (!defense) return
-    setGame((current) => {
-      if (current.phase !== 'preparation' || current.stage !== 'blue'
-        || !current.identifiedVulnerabilities.includes(defense.vulnerabilityId)) return current
-      if (current.selectedDefenses.includes(defenseId)) {
-        return { ...current, selectedDefenses: current.selectedDefenses.filter((id) => id !== defenseId) }
-      }
-      const spent = current.selectedDefenses.reduce((sum, id) => {
-        return sum + (defenses.find((item) => item.id === id)?.cost ?? 0)
-      }, 0)
-      const currentBudget = defenseBudget - (current.strideRedoUsed ? strideRedoPenalty : 0)
-      if (spent + defense.cost > currentBudget) return current
-      return { ...current, selectedDefenses: [...current.selectedDefenses, defenseId] }
-    })
+  function setMitigationPoints(targetId: StrideTargetId, points: number) {
+    if (!strideTargets.some(({ id }) => id === targetId)
+      || !Number.isInteger(points) || points < 0 || points > teamEffortBudget) return
+    setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
+      ? current
+      : (() => {
+        const spent = strideTargets.reduce((sum, { id }) => {
+          return sum + (id === targetId ? points : current.mitigationPoints[id])
+        }, 0)
+        return spent > teamEffortBudget
+          ? current
+          : { ...current, mitigationPoints: { ...current.mitigationPoints, [targetId]: points } }
+      })())
   }
 
   function lockDefenses() {
@@ -155,20 +155,35 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return true
   }
 
-  function resolveAttack(vulnerabilityId: VulnerabilityId) {
+  function resolveAttack(vulnerabilityId: VulnerabilityId, attackPoints: number) {
     const vulnerability = vulnerabilities.find(({ id }) => id === vulnerabilityId)
+    const spentAttackEffort = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
+    const pendingAttacks = game.selectedAttacks.length - game.attackResults.length
+    const reservedEffort = Math.max(0, pendingAttacks - 1) * minimumAttackEffort
+    const maxAttackPoints = teamEffortBudget - spentAttackEffort - reservedEffort
+    const minAttackPoints = pendingAttacks === 1
+      ? teamEffortBudget - spentAttackEffort
+      : minimumAttackEffort
     if (!vulnerability || game.phase !== 'attack' || !game.selectedAttacks.includes(vulnerabilityId)
-      || game.attackResults.some(({ vulnerabilityId: id }) => id === vulnerabilityId)) return null
+      || game.attackResults.some(({ vulnerabilityId: id }) => id === vulnerabilityId)
+      || !Number.isInteger(attackPoints) || attackPoints < minAttackPoints || attackPoints > maxAttackPoints) return null
 
-    const isBlocked = game.selectedDefenses.some((defenseId) => {
-      return defenses.find(({ id }) => id === defenseId)?.vulnerabilityId === vulnerabilityId
-    })
-    const result: AttackResult = { vulnerabilityId, status: isBlocked ? 'blocked' : 'succeeded' }
+    const defensePoints = game.mitigationPoints[vulnerability.assetId] + game.mitigationPoints[vulnerability.boundaryId]
+    const pointsAwarded = Math.abs(attackPoints - defensePoints)
+    const result: AttackResult = {
+      vulnerabilityId,
+      status: attackPoints > defensePoints ? 'red' : attackPoints < defensePoints ? 'blue' : 'draw',
+      attackPoints,
+      defensePoints,
+      pointsAwarded,
+    }
     setGame((current) => {
       const attackResults = [...current.attackResults, result]
       return {
         ...current,
         attackResults,
+        blueScore: result.status === 'blue' ? current.blueScore + pointsAwarded : current.blueScore,
+        redScore: result.status === 'red' ? current.redScore + pointsAwarded : current.redScore,
         phase: attackResults.length === current.selectedAttacks.length ? 'complete' : current.phase,
       }
     })
@@ -182,7 +197,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
   return (
     <GameContext.Provider value={{
       game,
-      remainingBudget,
       canConfirmStride,
       canLockDefenses,
       identifyAsset,
@@ -191,7 +205,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       confirmStride,
       redoStride,
       confirmVulnerability,
-      toggleDefense,
+      setMitigationPoints,
       lockDefenses,
       discoverAssets,
       discoverVulnerabilities,
