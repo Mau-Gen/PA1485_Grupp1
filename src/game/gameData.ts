@@ -8,14 +8,46 @@ export const assets = [
 export type AssetId = (typeof assets)[number]['id']
 
 export const trustBoundaries = [
-  { id: 'customer-checkout', name: 'Customer ↔ checkout', detail: 'Customer-facing self-checkout terminals connect to the store POS network.', marker: 'TB1', location: 'X2' },
-  { id: 'payment-provider', name: 'Checkout ↔ payment provider', detail: 'Card authorization leaves the supermarket network for an external payment processor.', marker: 'TB2', location: 'X4' },
-  { id: 'sensor-network', name: 'Sensor network ↔ cold-chain control', detail: 'Wireless refrigerator sensors report into the control service.', marker: 'TB3', location: 'X1' },
-  { id: 'store-cloud', name: 'Store ↔ head office', detail: 'Stock and loyalty data move between store systems and the head-office network.', marker: 'TB4', location: 'X3' },
+  { id: 'customer-checkout', name: 'Customer ↔ checkout', detail: 'Customer-facing self-checkout terminals connect to the store POS network.', description: 'Customer-facing self-checkout terminals connect to the store POS network. Consider whether customer requests are distinguished from staff actions and whether important actions can be traced later.' },
+  { id: 'payment-provider', name: 'Checkout ↔ payment provider', detail: 'Card authorization leaves the supermarket network for an external payment processor.', description: 'Card authorization leaves the supermarket network for an external payment processor. Consider how the outside processor is verified and how messages are protected in transit.' },
+  { id: 'sensor-network', name: 'Sensor network ↔ cold-chain control', detail: 'Wireless refrigerator sensors report into the control service.', description: 'Wireless refrigerator sensors report into the control service. Consider how the service verifies sensor identity and whether an outage could delay temperature alerts.' },
+  { id: 'store-cloud', name: 'Store ↔ head office', detail: 'Stock and loyalty data move between store systems and the head-office network.', description: 'Stock and loyalty data move between store systems and the head-office network. Consider whether incoming updates can be trusted and which services need access to customer data.' },
 ] as const
 
 export type BoundaryId = (typeof trustBoundaries)[number]['id']
 export type StrideTargetId = AssetId | BoundaryId
+export type DiagramPoint = { x: number; y: number }
+export type BoundaryLine = { start: DiagramPoint; end: DiagramPoint }
+
+const boundaryFlows: Record<BoundaryId, BoundaryLine> = {
+  'customer-checkout': { start: { x: 180, y: 300 }, end: { x: 260, y: 300 } },
+  'payment-provider': { start: { x: 430, y: 260 }, end: { x: 770, y: 145 } },
+  'sensor-network': { start: { x: 320, y: 125 }, end: { x: 430, y: 125 } },
+  'store-cloud': { start: { x: 680, y: 375 }, end: { x: 760, y: 375 } },
+}
+
+export function isValidBoundaryLine(boundaryId: BoundaryId, line: BoundaryLine) {
+  const { start, end } = boundaryFlows[boundaryId]
+  const lineX = line.end.x - line.start.x
+  const lineY = line.end.y - line.start.y
+  const flowX = end.x - start.x
+  const flowY = end.y - start.y
+  const lineLength = Math.hypot(lineX, lineY)
+  const flowLength = Math.hypot(flowX, flowY)
+  if (lineLength < 30 || [line.start.x, line.start.y, line.end.x, line.end.y].some((value) => !Number.isFinite(value) || value < 0)) return false
+  if (line.start.x > 1000 || line.end.x > 1000 || line.start.y > 600 || line.end.y > 600) return false
+
+  const perpendicularity = Math.abs(lineX * flowX + lineY * flowY) / (lineLength * flowLength)
+  if (perpendicularity > 0.3) return false
+
+  const offsetX = start.x - line.start.x
+  const offsetY = start.y - line.start.y
+  const denominator = lineX * flowY - lineY * flowX
+  if (Math.abs(denominator) < 0.001) return false
+  const linePosition = (offsetX * flowY - offsetY * flowX) / denominator
+  const flowPosition = (offsetX * lineY - offsetY * lineX) / denominator
+  return linePosition >= 0 && linePosition <= 1 && flowPosition >= 0 && flowPosition <= 1
+}
 
 export const strideCategories = [
   { id: 'Spoofing', prompt: 'Can an identity or device be impersonated?' },
@@ -133,14 +165,33 @@ export const teamEffortBudget = 100
 export const minimumAttackEffort = 1
 export const maxAttackSelections = 3
 
-export const componentNotes: { assetId: AssetId; subject: string; note: string; marker: string }[] = [
-  { assetId: 'checkout', subject: 'STORE OPERATIONS', note: 'At staffed and self-service lanes, the register scans items, applies discounts, takes payment, and issues refunds. Card authorization is handled by an outside payment provider.', marker: 'C1' },
-  { assetId: 'cold-chain', subject: 'FOOD SAFETY', note: 'Refrigerator and freezer sensors report temperatures to a control service. Staff receive an alert when a case leaves its safe range.', marker: 'C2' },
-  { assetId: 'inventory', subject: 'SUPPLY & STOCK', note: 'Staff record deliveries and stock counts. Supplier systems send delivery updates, and the store service prepares replenishment orders for head office.', marker: 'C3' },
-  { assetId: 'loyalty', subject: 'CUSTOMER PROGRAM', note: 'The loyalty program stores member contact details and purchase history, applies member discounts at checkout, and syncs records with head office.', marker: 'C4' },
+export const componentNotes: { assetId: AssetId; subject: string; note: string; description: string }[] = [
+  { assetId: 'checkout', subject: 'STORE OPERATIONS', note: 'At staffed and self-service lanes, the register scans items, applies discounts, takes payment, and issues refunds. Card authorization is handled by an outside payment provider.', description: 'At staffed and self-service lanes, the register scans items, applies discounts, takes payment, and issues refunds. Card authorization is handled by an outside payment provider. Consider who can change prices or issue refunds and whether approvals can be traced.' },
+  { assetId: 'cold-chain', subject: 'FOOD SAFETY', note: 'Refrigerator and freezer sensors report temperatures to a control service. Staff receive an alert when a case leaves its safe range.', description: 'Refrigerator and freezer sensors report temperatures to a control service. Staff receive an alert when a case leaves its safe range. Consider whether false readings could be trusted or an outage could prevent staff from getting an alert.' },
+  { assetId: 'inventory', subject: 'SUPPLY & STOCK', note: 'Staff record deliveries and stock counts. Supplier systems send delivery updates, and the store service prepares replenishment orders for head office.', description: 'Staff record deliveries and stock counts. Supplier systems send delivery updates, and the store service prepares replenishment orders for head office. Consider whether suppliers are verified and whether updates could be changed before acceptance.' },
+  { assetId: 'loyalty', subject: 'CUSTOMER PROGRAM', note: 'The loyalty program stores member contact details and purchase history, applies member discounts at checkout, and syncs records with head office.', description: 'The loyalty program stores member contact details and purchase history, applies member discounts at checkout, and syncs records with head office. Consider who can read member records and whether the sync account has more access than it needs.' },
 ]
 
 export const strideTargets: { id: StrideTargetId; name: string; kind: 'COMPONENT' | 'BOUNDARY' }[] = [
   ...assets.map(({ id, name }) => ({ id, name, kind: 'COMPONENT' as const })),
   ...trustBoundaries.map(({ id, name }) => ({ id, name, kind: 'BOUNDARY' as const })),
 ]
+
+export function getDetectedVulnerabilities(assessments: Partial<Record<string, 'threat' | 'clear'>>) {
+  function isAccuratelyAssessed(targetId: StrideTargetId) {
+    return strideCategories.every(({ id: category }) => {
+      const expected = vulnerabilities.some(({ assetId, boundaryId, category: riskCategory }) => {
+        return (assetId === targetId || boundaryId === targetId) && riskCategory === category
+      })
+      return assessments[`${targetId}:${category}`] === (expected ? 'threat' : 'clear')
+    })
+  }
+
+  const accuratelyAssessedTargets = new Set(strideTargets
+    .filter(({ id }) => isAccuratelyAssessed(id))
+    .map(({ id }) => id))
+
+  return vulnerabilities.filter(({ assetId, boundaryId }) => {
+    return accuratelyAssessedTargets.has(assetId) && accuratelyAssessedTargets.has(boundaryId)
+  })
+}

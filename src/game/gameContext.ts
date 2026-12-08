@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { AssetId, BoundaryId, StrideCategory, StrideTargetId, VulnerabilityId } from './gameData'
+import type { AssetId, BoundaryId, BoundaryLine, StrideCategory, StrideTargetId, VulnerabilityId } from './gameData'
 
 export type GamePhase = 'preparation' | 'attack' | 'complete'
 export type GameStage = 'blue' | 'red'
@@ -17,9 +17,9 @@ export type GameState = {
   stage: GameStage
   identifiedAssets: AssetId[]
   identifiedBoundaries: BoundaryId[]
+  boundaryLines: Partial<Record<BoundaryId, BoundaryLine>>
   strideAssessments: Record<string, 'threat' | 'clear'>
   strideLocked: boolean
-  strideRedoUsed: boolean
   identifiedVulnerabilities: VulnerabilityId[]
   mitigationPoints: Record<StrideTargetId, number>
   blueScore: number
@@ -35,7 +35,7 @@ export type GameContextValue = {
   canConfirmStride: boolean
   canLockDefenses: boolean
   identifyAsset: (assetId: AssetId) => void
-  identifyBoundary: (boundaryId: BoundaryId) => void
+  identifyBoundary: (boundaryId: BoundaryId, line: BoundaryLine) => void
   assessStride: (targetId: StrideTargetId, category: StrideCategory, assessment: 'threat' | 'clear') => void
   confirmStride: () => boolean
   redoStride: () => boolean
