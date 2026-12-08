@@ -155,8 +155,8 @@ export default function RedView() {
           </div>
         </header>
 
-        <main className="relative min-h-0 flex-1 overflow-auto p-3 pb-5 sm:p-5">
-          <div className="grid w-full grid-cols-2 gap-2 sm:w-28 sm:grid-cols-1 sm:gap-3">
+        <main className="relative min-h-0 flex-1 overflow-hidden p-2 sm:p-3">
+          <div className="grid w-full grid-cols-2 gap-1 sm:w-40 sm:grid-cols-2 sm:gap-1">
             {vulnerabilities.map((vulnerability) => {
               const discovered = game.discoveredVulnerabilities.includes(vulnerability.id)
               return (
@@ -165,7 +165,7 @@ export default function RedView() {
                   type="button"
                   onClick={() => setActiveWindow(vulnerability.id)}
                   disabled={!discovered}
-                  className={`group flex min-h-16 items-center gap-2 border border-transparent p-2 text-left text-[10px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-21 sm:flex-col sm:justify-center sm:gap-1 sm:text-center ${discovered ? 'hover:border-red-300 hover:bg-[#ffffff1c]' : 'opacity-50'}`}
+                  className={`group flex min-h-12 items-center gap-2 border border-transparent p-1 text-left text-[9px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-16 sm:flex-col sm:justify-center sm:gap-1 sm:p-1 sm:text-center ${discovered ? 'hover:border-red-300 hover:bg-[#ffffff1c]' : 'opacity-50'}`}
                   aria-label={discovered ? `Open attack option ${vulnerability.file}: ${vulnerability.attackName}` : `Locked file ${vulnerability.file}`}
                 >
                   <span className={`relative flex h-9 w-8 shrink-0 items-center justify-center border-2 border-[#e5e5e5] bg-[#fffdf0] text-[8px] font-black text-[#303030] shadow-[2px_2px_0_#003f3c] sm:h-11 sm:w-9 ${discovered ? '' : 'grayscale'}`}>
@@ -188,7 +188,7 @@ export default function RedView() {
           </div>
 
           {activeWindow && (
-            <section className="absolute inset-2 flex min-h-0 flex-col border-2 border-[#f4f4f4] bg-[#c6c6c6] p-1 text-[#171717] shadow-[3px_3px_0_#004b47] sm:inset-y-5 sm:left-[9.5rem] sm:right-6">
+            <section className="absolute inset-2 flex min-h-0 flex-col border-2 border-[#f4f4f4] bg-[#c6c6c6] p-1 text-[#171717] shadow-[3px_3px_0_#004b47] sm:inset-y-5 sm:left-44 sm:right-6">
               <div className="flex h-7 shrink-0 items-center justify-between bg-[#101e55] px-2 text-xs font-bold text-white">
                 <span className="truncate">{activeTitle}</span>
                 <button
@@ -236,7 +236,7 @@ export default function RedView() {
                   {game.phase === 'attack' && <p className="mt-2 shrink-0 border-t border-[#315238] pt-2 text-[10px] text-[#ffe1d4]">{pendingAttacks} attacks left · {spentAttackEffort}/{teamEffortBudget} effort used · {minAttackPoints}–{maxAttackPoints} points on this attack. Spend all remaining effort on the final attack.</p>}
                 </div>
               ) : currentBriefing ? (
-                <article className="min-h-0 flex-1 overflow-y-auto border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#fffdf5] p-4 sm:p-6">
+                <article className="min-h-0 flex-1 overflow-hidden border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#fffdf5] p-3 sm:p-4">
                   <div className="mx-auto max-w-2xl">
                     <div className="flex items-start justify-between gap-4 border-b-2 border-[#303030] pb-3">
                       <div>

@@ -1,30 +1,40 @@
-import { useState } from 'react'
+import { useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useGame } from '../game/useGame'
 import {
   assets,
   componentNotes,
+  getDetectedVulnerabilities,
+  isValidBoundaryLine,
   strideCategories,
   strideTargets,
   teamEffortBudget,
   trustBoundaries,
-  vulnerabilities,
   type AssetId,
   type BoundaryId,
+  type BoundaryLine,
+  type DiagramPoint,
+  type StrideTargetId,
 } from '../game/gameData'
 
-const diagramPoints: Record<AssetId, { left: string; top: string }> = {
-  checkout: { left: '41%', top: '43.3%' },
-  'cold-chain': { left: '59%', top: '14.5%' },
-  inventory: { left: '65.5%', top: '54.2%' },
-  loyalty: { left: '93%', top: '55%' },
+type BlueStep = 'components' | 'boundaries' | 'stride' | 'effort'
+
+const diagramAreas: Record<AssetId, { left: string; top: string; width: string; height: string }> = {
+  checkout: { left: '26%', top: '40.8%', width: '17%', height: '18.4%' },
+  'cold-chain': { left: '43%', top: '11.7%', width: '18%', height: '18.3%' },
+  inventory: { left: '50%', top: '53.3%', width: '18%', height: '18.4%' },
+  loyalty: { left: '76%', top: '53.3%', width: '18%', height: '18.4%' },
 }
 
-const boundaryPoints: Record<BoundaryId, { left: string; top: string }> = {
-  'customer-checkout': { left: '22%', top: '50%' },
-  'payment-provider': { left: '69%', top: '30%' },
-  'sensor-network': { left: '39%', top: '18%' },
-  'store-cloud': { left: '72%', top: '68.3%' },
+const steps: { id: BlueStep; label: string }[] = [
+  { id: 'components', label: 'Components' },
+  { id: 'boundaries', label: 'Boundaries' },
+  { id: 'stride', label: 'Threats & findings' },
+  { id: 'effort', label: 'Effort' },
+]
+
+function isTargetAssessed(assessments: Record<string, 'threat' | 'clear'>, targetId: StrideTargetId) {
+  return strideCategories.every(({ id }) => Boolean(assessments[`${targetId}:${id}`]))
 }
 
 export default function BlueView() {
@@ -42,9 +52,33 @@ export default function BlueView() {
     setMitigationPoints,
     lockDefenses,
   } = useGame()
+  const [step, setStep] = useState<BlueStep>('components')
   const [activeNote, setActiveNote] = useState<AssetId | null>(null)
   const [activeBoundary, setActiveBoundary] = useState<BoundaryId | null>(null)
-  const [feedback, setFeedback] = useState('READ THE COMPANY BRIEF, THEN PLACE ITS COMPONENTS')
+  const [drawingStart, setDrawingStart] = useState<DiagramPoint | null>(null)
+  const [drawingPreview, setDrawingPreview] = useState<BoundaryLine | null>(null)
+  const [activeTarget, setActiveTarget] = useState<StrideTargetId>(strideTargets[0].id)
+  const [infoPageOpen, setInfoPageOpen] = useState(false)
+  const [feedback, setFeedback] = useState('SELECT A COMPONENT BRIEF, THEN CLICK ITS DFD AREA')
+
+  const detectedVulnerabilities = getDetectedVulnerabilities(game.strideAssessments)
+  const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
+  const assessedTargets = strideTargets.filter(({ id }) => isTargetAssessed(game.strideAssessments, id)).length
+  const activeTargetDetails = strideTargets.find(({ id }) => id === activeTarget) ?? strideTargets[0]
+  const activeTargetIndex = strideTargets.findIndex(({ id }) => id === activeTarget)
+  const activeTargetDescription = activeTargetDetails.kind === 'COMPONENT'
+    ? componentNotes.find(({ assetId }) => assetId === activeTargetDetails.id as AssetId)?.description
+    : trustBoundaries.find(({ id }) => id === activeTargetDetails.id as BoundaryId)?.description
+  const threatenedCategories = strideCategories.filter(({ id }) => {
+    return game.strideAssessments[`${activeTarget}:${id}`] === 'threat'
+  })
+  const activeTargetLocated = activeTargetDetails.kind === 'COMPONENT'
+    ? game.identifiedAssets.includes(activeTargetDetails.id as AssetId)
+    : game.identifiedBoundaries.includes(activeTargetDetails.id as BoundaryId)
+  const activeTargetReviewed = strideCategories.filter(({ id }) => {
+    return Boolean(game.strideAssessments[`${activeTargetDetails.id}:${id}`])
+  }).length
+  const allDetectedFindingsConfirmed = detectedVulnerabilities.every(({ id }) => game.identifiedVulnerabilities.includes(id))
 
   function handleIdentifyAsset(assetId: AssetId) {
     const asset = assets.find(({ id }) => id === assetId)
@@ -52,7 +86,7 @@ export default function BlueView() {
     if (game.identifiedAssets.includes(assetId)) {
       setFeedback(`${asset.name.toUpperCase()} ALREADY ON THE DFD`)
     } else if (activeNote !== assetId) {
-      setFeedback('SELECT THE MATCHING COMPONENT IN THE COMPANY BRIEF FIRST')
+      setFeedback('SELECT THE MATCHING COMPONENT BRIEF FIRST')
     } else {
       identifyAsset(assetId)
       setActiveNote(null)
@@ -60,17 +94,73 @@ export default function BlueView() {
     }
   }
 
-  function handleIdentifyBoundary(boundaryId: BoundaryId) {
-    const boundary = trustBoundaries.find(({ id }) => id === boundaryId)
-    if (!boundary) return
-    if (game.identifiedBoundaries.includes(boundaryId)) {
-      setFeedback(`${boundary.marker} ALREADY DRAWN`)
-    } else if (activeBoundary !== boundaryId) {
-      setFeedback('SELECT A TRUST BOUNDARY BRIEFING FIRST')
-    } else {
-      identifyBoundary(boundaryId)
-      setActiveBoundary(null)
-      setFeedback(`${boundary.marker} CROSSING DRAWN`)
+  function getDiagramPoint(event: ReactPointerEvent<SVGSVGElement>): DiagramPoint {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return {
+      x: Math.max(0, Math.min(1000, ((event.clientX - bounds.left) / bounds.width) * 1000)),
+      y: Math.max(0, Math.min(600, ((event.clientY - bounds.top) / bounds.height) * 600)),
+    }
+  }
+
+  function handleBoundaryPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
+    if (!activeBoundary || game.identifiedBoundaries.includes(activeBoundary)) {
+      setFeedback('SELECT AN UNDRAWN TRUST BOUNDARY BRIEF FIRST')
+      return
+    }
+    event.preventDefault()
+    const point = getDiagramPoint(event)
+    setDrawingStart(point)
+    setDrawingPreview({ start: point, end: point })
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function handleBoundaryPointerMove(event: ReactPointerEvent<SVGSVGElement>) {
+    if (!drawingStart) return
+    setDrawingPreview({ start: drawingStart, end: getDiagramPoint(event) })
+  }
+
+  function handleBoundaryPointerUp(event: ReactPointerEvent<SVGSVGElement>) {
+    if (!drawingStart || !activeBoundary) return
+    const line = { start: drawingStart, end: getDiagramPoint(event) }
+    const boundary = trustBoundaries.find(({ id }) => id === activeBoundary)
+    setDrawingStart(null)
+    setDrawingPreview(null)
+    if (!isValidBoundaryLine(activeBoundary, line)) {
+      setFeedback('DRAW A LINE THAT CROSSES THIS FLOW AT A RIGHT ANGLE')
+      return
+    }
+    identifyBoundary(activeBoundary, line)
+    setActiveBoundary(null)
+    if (boundary) setFeedback(`${boundary.name.toUpperCase()} BOUNDARY DRAWN`)
+  }
+
+  function advanceToBoundaries() {
+    if (game.identifiedAssets.length === assets.length) {
+      setStep('boundaries')
+      setFeedback('SELECT A TRUST BOUNDARY BRIEF, THEN DRAW ACROSS ITS FLOW')
+    }
+  }
+
+  function advanceToThreatModel() {
+    if (game.identifiedBoundaries.length === trustBoundaries.length) {
+      setStep('stride')
+      setInfoPageOpen(true)
+      setFeedback('SELECT ONE COMPONENT OR BOUNDARY TO ASSESS')
+    }
+  }
+
+  function confirmThreatModel() {
+    if (confirmStride()) {
+      setFeedback('THREAT MODEL LOCKED · REVIEW THE FINDINGS BELOW')
+    }
+  }
+
+  function handleRedoStride() {
+    if (redoStride()) {
+      setStep('stride')
+      setActiveTarget(strideTargets[0].id)
+      setInfoPageOpen(true)
+      setFeedback('ASSESS EACH COMPONENT AND BOUNDARY AGAIN')
     }
   }
 
@@ -78,72 +168,237 @@ export default function BlueView() {
     if (lockDefenses()) navigate('/red')
   }
 
-  const detectedVulnerabilities = vulnerabilities.filter(({ assetId, boundaryId, category }) => {
-    return game.strideAssessments[`${assetId}:${category}`] === 'threat'
-      && game.strideAssessments[`${boundaryId}:${category}`] === 'threat'
-  })
-  const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
+  function selectTarget(targetId: StrideTargetId) {
+    setActiveTarget(targetId)
+    if (step === 'stride') setInfoPageOpen(true)
+    const target = strideTargets.find(({ id }) => id === targetId)
+    if (target) setFeedback(`${target.name.toUpperCase()} SELECTED`)
+  }
+
+  function moveInfoPage(direction: -1 | 1) {
+    const nextTarget = strideTargets[activeTargetIndex + direction]
+    if (!nextTarget) return
+    setActiveTarget(nextTarget.id)
+    setFeedback(`${nextTarget.name.toUpperCase()} SELECTED`)
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#18251f] text-[#f4efdf]">
-      <header className="flex shrink-0 items-center justify-between border-b-4 border-[#826342] bg-[#202c25] px-4 py-3 sm:px-6">
+      <header className="flex shrink-0 items-center justify-between border-b-4 border-[#826342] bg-[#202c25] px-3 py-2 sm:px-6">
         <div>
-          <p className="font-mono text-[10px] tracking-[0.18em] text-[#b9a879]">THREMOLIA / SUPERMARKET SECURITY REVIEW / ROOM 04</p>
-          <h1 className="mt-1 text-lg font-bold text-[#f2e8ca] sm:text-xl">Blue Team · DFD workshop</h1>
+          <p className="font-mono text-[9px] tracking-[0.18em] text-[#b9a879]">THREMOLIA / SUPERMARKET SECURITY REVIEW / ROOM 04</p>
+          <h1 className="mt-1 text-base font-bold text-[#f2e8ca] sm:text-xl">Blue Team · DFD workshop</h1>
         </div>
-        <div className="flex items-center gap-4 font-mono">
+        <div className="flex items-center gap-3 font-mono sm:gap-5">
           <div className="text-right">
-            <p className="text-[10px] text-[#b9a879]">COMPONENTS</p>
-            <p className="text-lg font-bold text-[#f2e8ca]">{game.identifiedAssets.length}<span className="text-[#9ca79a]"> / {assets.length}</span></p>
+            <p className="text-[9px] text-[#b9a879]">COMPONENTS</p>
+            <p className="text-base font-bold text-[#f2e8ca]">{game.identifiedAssets.length}<span className="text-[#9ca79a]"> / {assets.length}</span></p>
           </div>
-          <div className="border-l border-[#697468] pl-4 text-right">
-            <p className="text-[10px] text-[#b9a879]">BLUE TEAM SCORE</p>
-            <p className="text-lg font-bold text-[#f2e8ca]">{game.blueScore}</p>
+          <div className="border-l border-[#697468] pl-3 text-right sm:pl-5">
+            <p className="text-[9px] text-[#b9a879]">EFFORT USED</p>
+            <p className="text-base font-bold text-[#f2e8ca]">{mitigationEffortSpent}<span className="text-[#9ca79a]"> / {teamEffortBudget}</span></p>
           </div>
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,#465247_0%,#25352d_54%,#17231e_100%)] p-3 sm:p-5">
-        <div className="mx-auto max-w-[1500px] space-y-5">
-          <section className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.7fr)]">
-            <article className="border-2 border-[#c7b78b] bg-[#f0e3b5] p-4 text-[#303329] shadow-[3px_4px_0_#14221b] sm:p-5">
-              <div className="flex items-start justify-between gap-4 border-b border-[#aa9c72] pb-3">
-                <div>
-                  <p className="font-mono text-[9px] font-bold tracking-[0.17em] text-[#766745]">COMPANY PROFILE / INTERNAL BRIEFING</p>
-                  <h2 className="mt-1 text-xl font-black">Northstar Market</h2>
-                </div>
-                <span className="shrink-0 border border-[#9a895b] px-2 py-1 font-mono text-[9px] font-bold text-[#766745]">DOCUMENT 01</span>
-              </div>
-              <p className="mt-3 text-sm leading-6">
-                Northstar is a neighborhood supermarket with staffed and self-checkout lanes, refrigerated food cases, a supplier network, and a customer loyalty program. One store connects to a head-office network for purchasing and customer services. The store manager has asked for a data-flow diagram before a security review.
-              </p>
-              <p className="mt-2 text-sm leading-6">
-                Use the component notes to decompose the store into its main components. Add each component to the blank DFD, draw the trust boundaries where information crosses between people, devices, networks, or organizations, then assess every component and boundary with STRIDE.
-              </p>
-            </article>
+      <main className="blue-play-main grid min-h-0 flex-1 grid-rows-[minmax(190px,0.82fr)_minmax(0,1.18fr)] gap-2 overflow-hidden bg-[radial-gradient(ellipse_at_top,#465247_0%,#25352d_54%,#17231e_100%)] p-2 sm:gap-3 sm:p-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(390px,0.9fr)] lg:grid-rows-1">
+        <section className="blue-dfd flex min-h-0 min-w-0 flex-col rounded-[2rem_2rem_0.75rem_0.75rem] border-2 border-[#87968c] bg-[linear-gradient(110deg,#465d5d,#314a4c_35%,#465d5d_72%,#283e42)] p-2 shadow-[0_8px_20px_rgba(0,0,0,0.3)] sm:rounded-[3.5rem_3.5rem_1rem_1rem] sm:p-3">
+          <div className="mb-1 flex shrink-0 items-center justify-between px-2 font-mono text-[8px] tracking-[0.1em] text-[#e0d2a9] sm:text-[10px]">
+            <span>SUPERMARKET DATA FLOW DIAGRAM / WORKING COPY</span>
+            <span>REV 01</span>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center border-4 border-[#ddd4bd] bg-[#eee9d9] shadow-[0_4px_8px_rgba(0,0,0,0.25)]">
+            <div className="relative aspect-[5/3] max-h-full w-full text-[#29332e]">
+              <svg viewBox="0 0 1000 600" className="absolute inset-0 h-full w-full" aria-hidden="true">
+                <defs>
+                  <pattern id="blue-dfd-grid" width="25" height="25" patternUnits="userSpaceOnUse">
+                    <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#b8b7a8" strokeWidth="1" opacity="0.3" />
+                  </pattern>
+                  <marker id="blue-dfd-arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto">
+                    <path d="M0,0 L8,4 L0,8 z" fill="#586b60" />
+                  </marker>
+                </defs>
+                <rect width="1000" height="600" fill="url(#blue-dfd-grid)" />
+                <text x="38" y="45" fill="#7a7b6d" fontSize="12" fontFamily="monospace">CUSTOMERS / EXTERNAL SERVICES</text>
+                <text x="330" y="45" fill="#7a7b6d" fontSize="12" fontFamily="monospace">NORTHSTAR MARKET SYSTEMS</text>
+                <circle cx="125" cy="300" r="55" fill="#f5f1e5" stroke="#586b60" strokeWidth="3" />
+                <text x="125" y="305" textAnchor="middle" fill="#37473f" fontSize="14" fontFamily="monospace">CUSTOMER</text>
+                <rect x="260" y="245" width="170" height="110" rx="9" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
+                <text x="345" y="290" textAnchor="middle" fill="#37473f" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('checkout') ? assets[0].name.toUpperCase() : 'UNIDENTIFIED COMPONENT'}</text>
+                <text x="345" y="316" textAnchor="middle" fill="#657166" fontSize="11" fontFamily="monospace">{game.identifiedAssets.includes('checkout') ? assets[0].address : 'CLICK AREA TO IDENTIFY'}</text>
+                <rect x="430" y="70" width="180" height="110" rx="9" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
+                <text x="520" y="115" textAnchor="middle" fill="#37473f" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('cold-chain') ? assets[1].name.toUpperCase() : 'UNIDENTIFIED COMPONENT'}</text>
+                <text x="520" y="141" textAnchor="middle" fill="#657166" fontSize="11" fontFamily="monospace">{game.identifiedAssets.includes('cold-chain') ? assets[1].address : 'CLICK AREA TO IDENTIFY'}</text>
+                <rect x="500" y="320" width="180" height="110" rx="9" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
+                <text x="590" y="365" textAnchor="middle" fill="#37473f" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('inventory') ? assets[2].name.toUpperCase() : 'UNIDENTIFIED COMPONENT'}</text>
+                <text x="590" y="391" textAnchor="middle" fill="#657166" fontSize="11" fontFamily="monospace">{game.identifiedAssets.includes('inventory') ? assets[2].address : 'CLICK AREA TO IDENTIFY'}</text>
+                <path d="M760 320 H940 V430 H760 Z" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
+                <path d="M760 337 H940 M760 413 H940" stroke="#586b60" strokeWidth="2" />
+                <text x="850" y="375" textAnchor="middle" fill="#37473f" fontSize="9" fontFamily="monospace">{game.identifiedAssets.includes('loyalty') ? assets[3].name.toUpperCase() : 'UNIDENTIFIED COMPONENT'}</text>
+                <text x="850" y="397" textAnchor="middle" fill="#657166" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('loyalty') ? assets[3].address : 'CLICK AREA TO IDENTIFY'}</text>
+                <rect x="770" y="85" width="160" height="75" rx="9" fill="#f5f1e5" stroke="#8b8067" strokeWidth="2" />
+                <text x="850" y="117" textAnchor="middle" fill="#5b594c" fontSize="12" fontFamily="monospace">PAYMENT PROVIDER</text>
+                <text x="850" y="138" textAnchor="middle" fill="#777466" fontSize="10" fontFamily="monospace">EXTERNAL ENTITY</text>
+                <path d="M180 300 H260" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
+                <path d="M430 300 H465 V375 H500" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
+                <path d="M680 375 H760" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
+                <path d="M345 245 V215 H520 V180" fill="none" stroke="#7d8174" strokeWidth="2" strokeDasharray="7 6" markerEnd="url(#blue-dfd-arrow)" />
+                <path d="M430 260 L770 145" fill="none" stroke="#586b60" strokeWidth="2" markerEnd="url(#blue-dfd-arrow)" />
+                <path d="M320 125 H430" fill="none" stroke="#586b60" strokeWidth="2" markerEnd="url(#blue-dfd-arrow)" />
+                <text x="220" y="235" textAnchor="middle" textLength="145" lengthAdjust="spacingAndGlyphs" fill="#59695e" fontSize="13" fontFamily="monospace">Scanned items · totals</text>
+                <text x="520" y="60" textAnchor="middle" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#59695e" fontSize="13" fontFamily="monospace">Temperature readings · alerts</text>
+                <text x="590" y="452" textAnchor="middle" textLength="170" lengthAdjust="spacingAndGlyphs" fill="#59695e" fontSize="13" fontFamily="monospace">Sales · reorder quantities</text>
+                <text x="850" y="452" textAnchor="middle" textLength="200" lengthAdjust="spacingAndGlyphs" fill="#59695e" fontSize="13" fontFamily="monospace">Member benefits · purchase history</text>
+                {trustBoundaries.map(({ id }) => {
+                  const line = game.boundaryLines[id]
+                  if (!line) return null
+                  const path = `M${line.start.x} ${line.start.y} L${line.end.x} ${line.end.y}`
+                  const isSelected = activeTarget === id
+                  const canSelect = step === 'stride' || step === 'effort'
+                  return (
+                    <g key={id}>
+                      <path
+                        d={path}
+                        fill="none"
+                        stroke={isSelected ? '#e4be55' : '#aa674e'}
+                        strokeWidth={isSelected ? '7' : '5'}
+                        strokeDasharray="3 7"
+                        strokeLinecap="round"
+                      />
+                      {canSelect && (
+                        <path
+                          d={path}
+                          fill="none"
+                          stroke="transparent"
+                          strokeWidth="24"
+                          strokeLinecap="round"
+                          pointerEvents="stroke"
+                          onClick={() => selectTarget(id)}
+                          style={{ cursor: 'pointer' }}
+                        />
+                      )}
+                    </g>
+                  )
+                })}
+              </svg>
 
-            <aside className="border border-[#87968c] bg-[#202d28]/95 p-4">
-              <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">WORKSHOP CHECKLIST</p>
-              <ol className="mt-3 space-y-2 text-xs leading-5 text-[#d0d8ce]">
-                <li><span className="font-mono text-[#f0dca8]">01</span> Decompose the business into four DFD components.</li>
-                <li><span className="font-mono text-[#f0dca8]">02</span> Draw all four trust boundaries on the diagram.</li>
-                <li><span className="font-mono text-[#f0dca8]">03</span> Assess each STRIDE category for every component and boundary.</li>
-                <li><span className="font-mono text-[#f0dca8]">04</span> Allocate effort points to every component and boundary.</li>
-              </ol>
-            </aside>
-          </section>
+              {assets.map((asset) => {
+                const isIdentified = game.identifiedAssets.includes(asset.id)
+                const area = diagramAreas[asset.id]
+                const isSelectable = step === 'stride' || step === 'effort'
+                const isActive = isSelectable && activeTarget === asset.id
+                return (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    onClick={() => {
+                      if (step === 'components') handleIdentifyAsset(asset.id)
+                      else if (isSelectable) selectTarget(asset.id)
+                    }}
+                    disabled={step === 'components' ? isIdentified : !isSelectable || !isIdentified}
+                    style={area}
+                    aria-label={isIdentified ? `Select ${asset.name} on DFD` : `DFD component area ${asset.location}`}
+                    aria-pressed={isSelectable ? isActive : undefined}
+                    className={`absolute z-10 rounded-[9px] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[#18251f] disabled:cursor-default ${isActive ? 'bg-[#e4be55]/20 ring-2 ring-inset ring-[#e4be55]' : 'enabled:hover:bg-[#e4be55]/15'}`}
+                  >
+                  </button>
+                )
+              })}
 
-          <section className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-            <aside className="space-y-4">
-              <section className="border border-[#87968c] bg-[#202d28]/90 p-4">
-                <div className="mb-3 flex items-end justify-between border-b border-[#5f7065] pb-2">
-                  <div>
-                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">COMPONENT NOTES</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Decompose the store</h2>
+              {step === 'boundaries' && (
+                <svg
+                  viewBox="0 0 1000 600"
+                  role="img"
+                  aria-label={activeBoundary ? `Drag to draw the ${trustBoundaries.find(({ id }) => id === activeBoundary)?.name} trust boundary across its flow arrow` : 'Select a trust boundary brief before drawing'}
+                  className="absolute inset-0 z-30 h-full w-full touch-none cursor-crosshair"
+                  onPointerDown={handleBoundaryPointerDown}
+                  onPointerMove={handleBoundaryPointerMove}
+                  onPointerUp={handleBoundaryPointerUp}
+                  onPointerCancel={() => {
+                    setDrawingStart(null)
+                    setDrawingPreview(null)
+                  }}
+                >
+                  <rect width="1000" height="600" fill="transparent" pointerEvents="all" />
+                  {drawingPreview && (
+                    <line
+                      x1={drawingPreview.start.x}
+                      y1={drawingPreview.start.y}
+                      x2={drawingPreview.end.x}
+                      y2={drawingPreview.end.y}
+                      stroke="#e4be55"
+                      strokeWidth="6"
+                      strokeDasharray="8 8"
+                      strokeLinecap="round"
+                      pointerEvents="none"
+                    />
+                  )}
+                </svg>
+              )}
+
+              {step === 'stride' && infoPageOpen && (
+                <section className="absolute left-1/2 top-1/2 z-40 w-[calc(100%-1rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 border-2 border-[#d6c18d] bg-[#202d28]/95 p-2 text-[#f4efdf] shadow-[0_8px_24px_rgba(0,0,0,0.55)] sm:p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">{activeTargetDetails.kind} · {activeTargetIndex + 1} / {strideTargets.length}</p>
+                      <h2 className="mt-1 text-sm font-bold text-[#f2e8ca]">{activeTargetDetails.name}</h2>
+                    </div>
+                    <button type="button" onClick={() => setInfoPageOpen(false)} aria-label="Close DFD information" className="shrink-0 border border-[#8c9a8b] px-2 py-1 text-xs text-[#d0d8ce] hover:bg-[#34483b]">×</button>
                   </div>
-                  <span className="font-mono text-[10px] text-[#c7b78b]">{game.identifiedAssets.length} / {assets.length}</span>
+                  <div className="mt-2 border-t border-[#5f7065] pt-2">
+                    <p className="font-mono text-[8px] tracking-[0.1em] text-[#c7b78b]">DESCRIPTION FROM HEAD OFFICE</p>
+                    <p className="mt-1 line-clamp-5 text-[10px] leading-4 text-[#d0d8ce]">{activeTargetDescription}</p>
+                  </div>
+                  <div className="mt-2 border-t border-[#5f7065] pt-2">
+                    <p className="font-mono text-[8px] tracking-[0.1em] text-[#c7b78b]">STRIDE THREATS MARKED</p>
+                    {threatenedCategories.length ? (
+                      <ul className="mt-1 space-y-1">
+                        {threatenedCategories.map(({ id, prompt }) => (
+                          <li key={id} className="text-[9px] leading-4 text-[#f0dca8]"><span className="font-bold">{id}</span> · {prompt}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-1 text-[9px] text-[#aebaae]">No threat categories marked yet.</p>
+                    )}
+                  </div>
+                  <div className="mt-2 flex justify-between gap-2 border-t border-[#5f7065] pt-2">
+                    <button type="button" onClick={() => moveInfoPage(-1)} disabled={activeTargetIndex === 0} className="border border-[#8c9a8b] px-2 py-1 font-mono text-[8px] text-[#d0d8ce] enabled:hover:bg-[#34483b] disabled:opacity-40">PREVIOUS</button>
+                    <button type="button" onClick={() => moveInfoPage(1)} disabled={activeTargetIndex === strideTargets.length - 1} className="border border-[#8c9a8b] px-2 py-1 font-mono text-[8px] text-[#d0d8ce] enabled:hover:bg-[#34483b] disabled:opacity-40">NEXT TARGET</button>
+                  </div>
+                </section>
+              )}
+            </div>
+          </div>
+          <div className="mt-1 flex shrink-0 items-center justify-between gap-2 px-2 font-mono text-[8px] text-[#f0dcb4] sm:text-[9px]">
+            <span className="truncate">{feedback}</span>
+            <span className="shrink-0">{step.toUpperCase()}</span>
+          </div>
+        </section>
+
+        <section className="blue-workflow flex min-h-0 min-w-0 flex-col border border-[#87968c] bg-[#202d28]/95 p-2 sm:p-3">
+          <nav aria-label="Blue team sequence" className="grid shrink-0 grid-cols-4 border-b border-[#5f7065] pb-2">
+            {steps.map((item, index) => {
+              const isCurrent = item.id === step
+              const isComplete = steps.findIndex(({ id }) => id === step) > index
+              return (
+                <div key={item.id} className={`border-b-2 px-1 pb-1 text-center font-mono text-[8px] sm:text-[9px] ${isCurrent ? 'border-[#e4be55] text-[#fff1b8]' : isComplete ? 'border-[#80aa83] text-[#a9d19f]' : 'border-transparent text-[#9eaa9f]'}`}>
+                  <span className="mr-1">{isComplete ? '✓' : `0${index + 1}`}</span>{item.label}
                 </div>
-                <div className="space-y-2">
+              )
+            })}
+          </nav>
+
+          <div className="mt-2 flex min-h-0 flex-1 flex-col">
+            {step === 'components' && (
+              <>
+                <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 1 / 4 · DFD COMPONENTS</p>
+                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select a brief, then place its component</h2>
+                  </div>
+                  <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{game.identifiedAssets.length}/{assets.length}</span>
+                </div>
+                <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
                   {componentNotes.map((note) => {
                     const isIdentified = game.identifiedAssets.includes(note.assetId)
                     const isActive = activeNote === note.assetId
@@ -153,35 +408,39 @@ export default function BlueView() {
                         key={note.assetId}
                         type="button"
                         onClick={() => {
-                          if (isIdentified) return
                           setActiveNote(isActive ? null : note.assetId)
-                          setFeedback(isActive ? 'CHOOSE A COMPONENT NOTE TO PLACE' : `${note.marker} SELECTED · FIND ITS DFD LOCATION`)
+                          setFeedback(isActive ? 'SELECT A COMPONENT BRIEF, THEN CLICK ITS DFD AREA' : 'COMPONENT BRIEF SELECTED · CLICK ITS DFD AREA')
                         }}
                         disabled={isIdentified}
                         aria-pressed={isActive}
-                        className={`w-full border p-3 text-left transition ${isIdentified ? 'border-[#95aa89] bg-[#d9e0c8] text-[#303329]' : isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329] ring-2 ring-[#e4be55]/40' : 'border-[#58685f] bg-[#17231f] hover:border-[#c9bd8d]'}`}
+                        className={`min-h-0 border p-2 text-left ${isIdentified ? 'border-[#95aa89] bg-[#d9e0c8] text-[#303329]' : isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329] ring-2 ring-[#e4be55]/40' : 'border-[#58685f] bg-[#17231f] hover:border-[#c9bd8d]'}`}
                       >
-                        <span className="flex items-center justify-between gap-2 font-mono text-[9px] font-bold tracking-[0.1em] text-[#b9a879]">
-                          <span>{note.subject}</span>
-                          <span>{isIdentified ? 'PLACED' : note.marker}</span>
+                        <span className="flex items-center justify-between gap-1 font-mono text-[8px] font-bold text-[#b9a879]">
+                          <span>{note.subject}</span><span>{isIdentified ? 'PLACED' : 'BRIEF'}</span>
                         </span>
-                        <span className={`mt-2 block text-xs leading-5 ${isIdentified || isActive ? '' : 'text-[#d0d8ce]'}`}>{note.note}</span>
-                        {isIdentified && <span className="mt-2 block font-mono text-[9px] font-bold uppercase text-[#3d6947]">{asset?.name} added to DFD</span>}
+                        <span className={`blue-brief-description mt-1 block text-[9px] leading-4 ${isIdentified || isActive ? '' : 'text-[#d0d8ce]'}`}>{note.note}</span>
+                        {isIdentified && <span className="mt-1 block truncate font-mono text-[8px] font-bold uppercase text-[#3d6947]">{asset?.name} placed</span>}
                       </button>
                     )
                   })}
                 </div>
-              </section>
+                <button type="button" onClick={advanceToBoundaries} disabled={game.identifiedAssets.length !== assets.length} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                  CONTINUE TO TRUST BOUNDARIES
+                </button>
+              </>
+            )}
 
-              <section className="border border-[#87968c] bg-[#202d28]/90 p-4">
-                <div className="mb-3 flex items-end justify-between border-b border-[#5f7065] pb-2">
+            {step === 'boundaries' && (
+              <>
+                <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">BOUNDARY NOTES</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Mark the crossings</h2>
+                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 2 / 4 · TRUST BOUNDARIES</p>
+                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select a brief, then draw across its flow</h2>
                   </div>
-                  <span className="font-mono text-[10px] text-[#c7b78b]">{game.identifiedBoundaries.length} / {trustBoundaries.length}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{game.identifiedBoundaries.length}/{trustBoundaries.length}</span>
                 </div>
-                <div className="space-y-2">
+                <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Drag a dashed line across the matching arrow at a right angle.</p>
+                <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
                   {trustBoundaries.map((boundary) => {
                     const isDrawn = game.identifiedBoundaries.includes(boundary.id)
                     const isActive = activeBoundary === boundary.id
@@ -190,312 +449,161 @@ export default function BlueView() {
                         key={boundary.id}
                         type="button"
                         onClick={() => {
-                          if (isDrawn) return
                           setActiveBoundary(isActive ? null : boundary.id)
-                          setFeedback(isActive ? 'SELECT A BOUNDARY NOTE BEFORE DRAWING' : `${boundary.marker} SELECTED · FIND ITS DFD CROSSING`)
+                          setFeedback(isActive ? 'SELECT A TRUST BOUNDARY BRIEF, THEN DRAW ON THE DFD' : 'BOUNDARY BRIEF SELECTED · DRAG ACROSS ITS FLOW ARROW')
                         }}
                         disabled={isDrawn}
                         aria-pressed={isActive}
-                        className={`w-full border p-3 text-left transition ${isDrawn ? 'border-[#95aa89] bg-[#d9e0c8] text-[#303329]' : isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329] ring-2 ring-[#e4be55]/40' : 'border-[#58685f] bg-[#17231f] hover:border-[#c9bd8d]'}`}
+                        className={`min-h-0 border p-2 text-left ${isDrawn ? 'border-[#95aa89] bg-[#d9e0c8] text-[#303329]' : isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329] ring-2 ring-[#e4be55]/40' : 'border-[#58685f] bg-[#17231f] hover:border-[#c9bd8d]'}`}
                       >
-                        <span className={`block font-mono text-[9px] font-bold tracking-[0.1em] ${isDrawn || isActive ? 'text-[#766745]' : 'text-[#b9a879]'}`}>{boundary.marker} · {boundary.name}</span>
-                        <span className={`mt-1 block text-xs leading-5 ${isDrawn || isActive ? '' : 'text-[#d0d8ce]'}`}>{boundary.detail}</span>
-                        {isDrawn && <span className="mt-2 block font-mono text-[9px] font-bold uppercase text-[#3d6947]">Boundary drawn on DFD</span>}
+                        <span className={`block truncate font-mono text-[8px] font-bold ${isDrawn || isActive ? 'text-[#766745]' : 'text-[#b9a879]'}`}>{boundary.name}</span>
+                        <span className={`blue-brief-description mt-1 block text-[9px] leading-4 ${isDrawn || isActive ? '' : 'text-[#d0d8ce]'}`}>{boundary.detail}</span>
+                        {isDrawn && <span className="mt-1 block font-mono text-[8px] font-bold uppercase text-[#3d6947]">Boundary drawn</span>}
                       </button>
                     )
                   })}
                 </div>
-              </section>
-            </aside>
+                <button type="button" onClick={advanceToThreatModel} disabled={game.identifiedBoundaries.length !== trustBoundaries.length} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                  CONTINUE TO THREAT MODELLING
+                </button>
+              </>
+            )}
 
-            <section className="min-w-0">
-              <div className="relative rounded-[3rem_3rem_1.25rem_1.25rem] border-4 border-[#87968c] bg-[linear-gradient(110deg,#465d5d,#314a4c_35%,#465d5d_72%,#283e42)] p-3 shadow-[0_14px_30px_rgba(0,0,0,0.35)] sm:rounded-[5rem_5rem_1.5rem_1.5rem] sm:p-5">
-                <div className="mb-3 flex items-center justify-between px-2 font-mono text-[9px] tracking-[0.13em] text-[#e0d2a9] sm:px-4 sm:text-[10px]">
-                  <span>SUPERMARKET DATA FLOW DIAGRAM / WORKING COPY</span>
-                  <span>REV 01</span>
-                </div>
-                <div className="overflow-x-auto border-4 border-[#ddd4bd] bg-[#eee9d9] shadow-[0_4px_8px_rgba(0,0,0,0.25)]">
-                  <div className="relative aspect-[5/3] min-w-[620px] text-[#29332e]">
-                    <svg viewBox="0 0 1000 600" className="absolute inset-0 h-full w-full" aria-hidden="true">
-                      <defs>
-                        <pattern id="dfd-grid" width="25" height="25" patternUnits="userSpaceOnUse">
-                          <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#b8b7a8" strokeWidth="1" opacity="0.3" />
-                        </pattern>
-                        <marker id="dfd-arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto">
-                          <path d="M0,0 L8,4 L0,8 z" fill="#586b60" />
-                        </marker>
-                      </defs>
-                      <rect width="1000" height="600" fill="url(#dfd-grid)" />
-                      <text x="38" y="45" fill="#7a7b6d" fontSize="12" fontFamily="monospace">CUSTOMERS / EXTERNAL SERVICES</text>
-                      <text x="330" y="45" fill="#7a7b6d" fontSize="12" fontFamily="monospace">NORTHSTAR MARKET SYSTEMS</text>
-                      <circle cx="125" cy="300" r="55" fill="#f5f1e5" stroke="#586b60" strokeWidth="3" />
-                      <text x="125" y="305" textAnchor="middle" fill="#37473f" fontSize="14" fontFamily="monospace">CUSTOMER</text>
-                      <rect x="260" y="245" width="170" height="110" rx="9" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
-                      <text x="345" y="290" textAnchor="middle" fill="#37473f" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('checkout') ? assets[0].name.toUpperCase() : 'COMPONENT 1'}</text>
-                      <text x="345" y="316" textAnchor="middle" fill="#657166" fontSize="11" fontFamily="monospace">{game.identifiedAssets.includes('checkout') ? assets[0].address : 'PLACE COMPONENT'}</text>
-                      <rect x="430" y="70" width="180" height="110" rx="9" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
-                      <text x="520" y="115" textAnchor="middle" fill="#37473f" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('cold-chain') ? assets[1].name.toUpperCase() : 'COMPONENT 2'}</text>
-                      <text x="520" y="141" textAnchor="middle" fill="#657166" fontSize="11" fontFamily="monospace">{game.identifiedAssets.includes('cold-chain') ? assets[1].address : 'PLACE COMPONENT'}</text>
-                      <rect x="500" y="320" width="180" height="110" rx="9" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
-                      <text x="590" y="365" textAnchor="middle" fill="#37473f" fontSize="10" fontFamily="monospace">{game.identifiedAssets.includes('inventory') ? assets[2].name.toUpperCase() : 'COMPONENT 3'}</text>
-                      <text x="590" y="391" textAnchor="middle" fill="#657166" fontSize="11" fontFamily="monospace">{game.identifiedAssets.includes('inventory') ? assets[2].address : 'PLACE COMPONENT'}</text>
-                      <path d="M760 320 H940 V430 H760 Z" fill="#f8f4e8" stroke="#586b60" strokeWidth="3" />
-                      <path d="M760 337 H940 M760 413 H940" stroke="#586b60" strokeWidth="2" />
-                      <text x="850" y="375" textAnchor="middle" fill="#37473f" fontSize="9" fontFamily="monospace">{game.identifiedAssets.includes('loyalty') ? assets[3].name.toUpperCase() : 'COMPONENT 4'}</text>
-                      <text x="850" y="397" textAnchor="middle" fill="#657166" fontSize="10" fontFamily="monospace">MEMBER / PURCHASE RECORDS</text>
-                      <rect x="770" y="85" width="160" height="75" rx="9" fill="#f5f1e5" stroke="#8b8067" strokeWidth="2" />
-                      <text x="850" y="117" textAnchor="middle" fill="#5b594c" fontSize="12" fontFamily="monospace">PAYMENT PROVIDER</text>
-                      <text x="850" y="138" textAnchor="middle" fill="#777466" fontSize="10" fontFamily="monospace">EXTERNAL ENTITY</text>
-                      <path d="M180 300 H260" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#dfd-arrow)" />
-                      <path d="M430 300 H465 V375 H500" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#dfd-arrow)" />
-                      <path d="M680 375 H760" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#dfd-arrow)" />
-                      <path d="M345 245 V215 H520 V180" fill="none" stroke="#7d8174" strokeWidth="2" strokeDasharray="7 6" markerEnd="url(#dfd-arrow)" />
-                      <path d="M430 260 L770 145" fill="none" stroke="#586b60" strokeWidth="2" markerEnd="url(#dfd-arrow)" />
-                      <path d="M320 125 H430" fill="none" stroke="#586b60" strokeWidth="2" markerEnd="url(#dfd-arrow)" />
-                      <text x="190" y="232" fill="#73796e" fontSize="11" fontFamily="monospace">basket / payment</text>
-                      <text x="685" y="460" fill="#73796e" fontSize="11" fontFamily="monospace">member records</text>
-                      <path d="M180 300 H260" fill="none" stroke="#aa674e" strokeWidth="5" strokeDasharray="3 7" opacity={game.identifiedBoundaries.includes('customer-checkout') ? 1 : 0} />
-                      <path d="M430 260 L770 145" fill="none" stroke="#aa674e" strokeWidth="5" strokeDasharray="3 7" opacity={game.identifiedBoundaries.includes('payment-provider') ? 1 : 0} />
-                      <path d="M320 125 H430" fill="none" stroke="#aa674e" strokeWidth="5" strokeDasharray="3 7" opacity={game.identifiedBoundaries.includes('sensor-network') ? 1 : 0} />
-                      <path d="M720 320 V430" fill="none" stroke="#aa674e" strokeWidth="5" strokeDasharray="3 7" opacity={game.identifiedBoundaries.includes('store-cloud') ? 1 : 0} />
-                    </svg>
-
-                    {assets.map((asset) => {
-                      const isIdentified = game.identifiedAssets.includes(asset.id)
-                      const point = diagramPoints[asset.id]
-                      return (
-                        <button
-                          key={asset.id}
-                          type="button"
-                          onClick={() => handleIdentifyAsset(asset.id)}
-                          style={{ left: point.left, top: point.top }}
-                          aria-label={isIdentified ? `${asset.name}, placed on DFD` : `DFD component location ${asset.location}`}
-                          className="group absolute z-10 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18251f]"
-                        >
-                          <span className={`h-3.5 w-3.5 rounded-full border-2 border-white transition-all ${isIdentified ? 'scale-110 bg-[#4f985e] ring-4 ring-[#4f985e]/30 shadow-[0_0_14px_#5cac69]' : 'bg-[#a55c43] shadow-[0_1px_5px_#333]'}`} />
-                          <span className="pointer-events-none absolute left-[calc(100%+2px)] top-1/2 -translate-y-1/2 whitespace-nowrap border border-[#bcb6a4] bg-[#f3eedf]/95 px-1 py-0.5 font-mono text-[9px] font-bold text-[#37473f] shadow-sm">{isIdentified ? '✓' : asset.location}</span>
-                        </button>
-                      )
-                    })}
-
-                    {trustBoundaries.map((boundary) => {
-                      const isDrawn = game.identifiedBoundaries.includes(boundary.id)
-                      const point = boundaryPoints[boundary.id]
-                      return (
-                        <button
-                          key={boundary.id}
-                          type="button"
-                          onClick={() => handleIdentifyBoundary(boundary.id)}
-                          style={{ left: point.left, top: point.top }}
-                          aria-label={`DFD trust boundary location ${boundary.location}${isDrawn ? ', drawn' : ''}`}
-                          className="absolute z-20 flex h-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#18251f]"
-                        >
-                          <span className={`absolute bottom-[calc(100%+2px)] left-1/2 -translate-x-1/2 whitespace-nowrap border px-1 py-0.5 font-mono text-[9px] font-bold shadow-sm ${isDrawn ? 'border-[#3d6947] bg-[#d9e0c8] text-[#3d6947]' : 'border-[#a55c43] bg-[#fff1b8] text-[#704432]'}`}>{isDrawn ? `✓ ${boundary.location}` : boundary.location}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-                <div className="mt-3 flex items-center justify-between gap-3 px-2 font-mono text-[9px] text-[#f0dcb4] sm:px-4 sm:text-[10px]">
-                  <span className="truncate">{feedback}</span>
-                  <span className="shrink-0">{activeNote ? 'COMPONENT SELECTED' : activeBoundary ? 'BOUNDARY SELECTED' : 'WORKING COPY'}</span>
-                </div>
-              </div>
-
-              <section className="mt-5 border border-[#87968c] bg-[#202d28]/90 p-4">
-                <div className="mb-3 flex flex-wrap items-end justify-between gap-2 border-b border-[#5f7065] pb-2">
+            {step === 'stride' && (
+              <>
+                <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">STRIDE THREAT MODEL</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">{game.strideLocked ? 'Assessment locked' : 'Assess every component and boundary'}</h2>
+                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 3 / 4 · {game.strideLocked ? 'FINDING REVIEW' : 'STRIDE THREAT MODEL'}</p>
+                    <h2 className="text-sm font-bold text-[#f0e8d3]">{game.strideLocked ? 'Review surfaced findings' : 'Click a DFD node or boundary line to assess it'}</h2>
                   </div>
-                  <p className="text-[10px] text-[#c4cec4]">{game.strideLocked ? 'Your selections are locked. Confirmed threats are available in the risk review below.' : 'Choose Threat or No threat for all six categories on every row.'}</p>
-                </div>
-                <div className="grid gap-3 xl:grid-cols-2">
-                  {strideTargets.map((target) => {
-                    const located = target.kind === 'COMPONENT'
-                      ? game.identifiedAssets.includes(target.id as AssetId)
-                      : game.identifiedBoundaries.includes(target.id as BoundaryId)
-                    const reviewedCount = strideCategories.filter(({ id }) => Boolean(game.strideAssessments[`${target.id}:${id}`])).length
-                    return (
-                      <article key={target.id} className={`border p-3 ${located ? 'border-[#58685f] bg-[#17231f]' : 'border-[#58685f] bg-[#17231f]/50 opacity-70'}`}>
-                        <div className="flex items-center justify-between gap-3">
-                          <div>
-                            <p className="font-mono text-[9px] text-[#b9a879]">{target.kind} · {reviewedCount} / {strideCategories.length} REVIEWED</p>
-                            <h3 className="mt-1 text-xs font-bold text-[#f1ead8]">{target.name}</h3>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => strideCategories.forEach(({ id }) => assessStride(target.id, id, 'clear'))}
-                            disabled={!located || game.strideLocked}
-                            className="shrink-0 border border-[#a9c0a9] px-2 py-1 font-mono text-[8px] text-[#d8e6d1] enabled:hover:bg-[#3b5747] disabled:opacity-40"
-                          >
-                            MARK ALL NO THREAT
-                          </button>
-                        </div>
-                        <div className="mt-3 space-y-2">
-                          {strideCategories.map((category) => {
-                            const key = `${target.id}:${category.id}`
-                            const assessment = game.strideAssessments[key]
-                            return (
-                              <div key={category.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#33443a] pt-2">
-                                <span className="min-w-0 flex-1">
-                                  <span className="block text-[10px] font-bold text-[#e7e1d2]">{category.id}</span>
-                                  <span className="block text-[9px] leading-4 text-[#aebaae]">{category.prompt}</span>
-                                </span>
-                                <span className="flex shrink-0 gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => assessStride(target.id, category.id, 'threat')}
-                                    disabled={!located || game.strideLocked}
-                                    aria-pressed={assessment === 'threat'}
-                                    className={`border px-2 py-1 font-mono text-[8px] disabled:opacity-40 ${assessment === 'threat' ? 'border-[#e3a99a] bg-[#633d35] text-[#ffe0d7]' : 'border-[#58685f] text-[#c4cec4] enabled:hover:border-[#e3a99a]'}`}
-                                  >
-                                    THREAT
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => assessStride(target.id, category.id, 'clear')}
-                                    disabled={!located || game.strideLocked}
-                                    aria-pressed={assessment === 'clear'}
-                                    className={`border px-2 py-1 font-mono text-[8px] disabled:opacity-40 ${assessment === 'clear' ? 'border-[#a9c997] bg-[#34483b] text-[#e0f0d8]' : 'border-[#58685f] text-[#c4cec4] enabled:hover:border-[#a9c997]'}`}
-                                  >
-                                    NO THREAT
-                                  </button>
-                                </span>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-                <div className="mt-4 border-t border-[#5f7065] pt-4">
-                  {game.strideLocked ? (
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-xs text-[#a9d19f]">STRIDE choices confirmed and locked · {detectedVulnerabilities.length} of {vulnerabilities.length} scenario risks surfaced</p>
-                      {game.strideRedoUsed && <span className="font-mono text-[9px] text-[#e3a99a]">REDO USED</span>}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={confirmStride}
-                      disabled={!canConfirmStride}
-                      className="w-full border border-[#f0dca8] bg-[#d6c18d] px-3 py-3 text-xs font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40"
-                    >
-                      CONFIRM STRIDE CHOICES AND LOCK ASSESSMENT
-                    </button>
-                  )}
-                  {!game.strideLocked && (
-                    <p className="mt-2 text-[10px] leading-4 text-[#b6c0b3]">Place all components and boundaries and choose a response for every STRIDE category before confirming. The risk review will open after the choices are locked.</p>
-                  )}
-                </div>
-              </section>
-
-              <section className="mt-5 border border-[#87968c] bg-[#202d28]/90 p-4">
-                <div className="mb-3 flex items-end justify-between gap-3 border-b border-[#5f7065] pb-2">
-                  <div>
-                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">SCENARIO FINDINGS</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Risks surfaced by your STRIDE review</h2>
-                  </div>
-                  {game.strideLocked && <span className="font-mono text-[10px] text-[#c7b78b]">{game.identifiedVulnerabilities.length} CONFIRMED · {detectedVulnerabilities.length} FOUND / {vulnerabilities.length}</span>}
+                  <span className="shrink-0 font-mono text-[9px] text-[#c7b78b]">{game.strideLocked ? `${game.identifiedVulnerabilities.length}/${detectedVulnerabilities.length} CONFIRMED` : `${assessedTargets}/${strideTargets.length} DONE`}</span>
                 </div>
                 {!game.strideLocked ? (
-                  <p className="text-xs leading-5 text-[#b6c0b3]">Confirm and lock the STRIDE assessment above to reveal the risks supported by your choices.</p>
-                ) : (
-                  <div className="grid gap-2 md:grid-cols-2">
-                  {detectedVulnerabilities.map((vulnerability) => {
-                    const asset = assets.find(({ id }) => id === vulnerability.assetId)
-                    const boundary = trustBoundaries.find(({ id }) => id === vulnerability.boundaryId)
-                    const confirmed = game.identifiedVulnerabilities.includes(vulnerability.id)
-                    return (
-                      <article key={vulnerability.id} className="border border-[#58685f] bg-[#17231f] p-3">
-                        <p className="font-mono text-[9px] text-[#b9a879]">{vulnerability.id} · {asset?.name} · {boundary?.name}</p>
-                        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-xs font-bold text-[#f1ead8]">{vulnerability.name}</h3>
-                          {confirmed ? (
-                            <span className="font-mono text-[9px] font-bold text-[#a9d19f]">RISK CONFIRMED</span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => confirmVulnerability(vulnerability.id)}
-                              className="border border-[#a9c0a9] px-2 py-1 font-mono text-[9px] text-[#d8e6d1] enabled:hover:bg-[#3b5747] disabled:opacity-40"
-                            >
-                              CONFIRM RISK
-                            </button>
-                          )}
-                        </div>
-                        <p className="mt-2 text-xs leading-5 text-[#c4cec4]">{vulnerability.summary}</p>
-                      </article>
-                    )
-                  })}
-                  {detectedVulnerabilities.length === 0 && <p className="text-xs leading-5 text-[#b6c0b3]">No scenario risks matched this assessment. You can proceed without confirming a risk or use your one STRIDE redo.</p>}
-                  </div>
-                )}
-                {game.strideLocked && detectedVulnerabilities.length < vulnerabilities.length && !game.strideRedoUsed && (
-                  <div className="mt-4 border-t border-[#5f7065] pt-4">
-                    <p className="text-xs leading-5 text-[#d0d8ce]">Some scenario risks were not surfaced. You may redo the STRIDE table once; doing so clears its choices, risk confirmations, and mitigation allocations.</p>
-                    <button
-                      type="button"
-                      onClick={redoStride}
-                      className="mt-3 border border-[#e3a99a] bg-[#633d35] px-3 py-2 text-xs font-bold text-[#ffe0d7] hover:bg-[#75493f]"
-                    >
-                      REDO STRIDE REVIEW
+                  <>
+                    <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {strideTargets.map((target) => {
+                        const isActive = activeTarget === target.id
+                        const isAssessed = isTargetAssessed(game.strideAssessments, target.id)
+                        return (
+                          <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={isActive} className={`truncate border px-1.5 py-1.5 text-left ${isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : isAssessed ? 'border-[#66866b] bg-[#253b2d] text-[#c5e0bb]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
+                            <span className="block truncate font-mono text-[7px] text-[#b9a879]">{target.kind}</span>
+                            <span className="block truncate text-[9px] font-semibold">{isAssessed ? '✓ ' : ''}{target.name}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <div className="mt-1 flex shrink-0 items-center justify-between border-b border-[#5f7065] pb-1">
+                      <h3 className="truncate text-xs font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
+                      <span className="shrink-0 font-mono text-[8px] text-[#b9a879]">{activeTargetReviewed}/{strideCategories.length} REVIEWED</span>
+                    </div>
+                    {!activeTargetLocated ? (
+                      <p className="py-3 text-xs text-[#b6c0b3]">Place this target on the DFD before assessing it.</p>
+                    ) : (
+                      <div className="blue-stride-categories mt-1 grid min-h-0 flex-1 grid-cols-2 gap-1.5">
+                        {strideCategories.map((category) => {
+                          const assessment = game.strideAssessments[`${activeTargetDetails.id}:${category.id}`]
+                          return (
+                            <article key={category.id} className="blue-stride-card flex min-w-0 items-center justify-between gap-1 border border-[#58685f] bg-[#17231f] p-1.5">
+                              <span className="min-w-0">
+                                <span className="block truncate text-[9px] font-bold text-[#e7e1d2]">{category.id}</span>
+                                <span className="blue-stride-prompt block truncate text-[7px] leading-3 text-[#aebaae]">{category.prompt}</span>
+                              </span>
+                              <span className="flex shrink-0 gap-1">
+                                <button type="button" onClick={() => assessStride(activeTargetDetails.id, category.id, 'threat')} disabled={game.strideLocked} aria-label={`${category.id}: Threat`} aria-pressed={assessment === 'threat'} className={`border px-1.5 py-1 font-mono text-[7px] disabled:opacity-40 ${assessment === 'threat' ? 'border-[#e3a99a] bg-[#633d35] text-[#ffe0d7]' : 'border-[#58685f] text-[#c4cec4] enabled:hover:border-[#e3a99a]'}`}>THREAT</button>
+                                <button type="button" onClick={() => assessStride(activeTargetDetails.id, category.id, 'clear')} disabled={game.strideLocked} aria-label={`${category.id}: No threat`} aria-pressed={assessment === 'clear'} className={`border px-1.5 py-1 font-mono text-[7px] disabled:opacity-40 ${assessment === 'clear' ? 'border-[#a9c997] bg-[#34483b] text-[#e0f0d8]' : 'border-[#58685f] text-[#c4cec4] enabled:hover:border-[#a9c997]'}`}>CLEAR</button>
+                              </span>
+                            </article>
+                          )
+                        })}
+                      </div>
+                    )}
+                    <button type="button" onClick={confirmThreatModel} disabled={!canConfirmStride} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                      CONFIRM ALL THREAT MODELS
                     </button>
-                  </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Findings appear only when all six STRIDE answers are correct for both the component and its trust boundary.</p>
+                    {detectedVulnerabilities.length === 0 ? (
+                      <p className="flex-1 py-3 text-xs leading-5 text-[#b6c0b3]">No findings surfaced. Recheck the STRIDE answers; marking every category as a threat does not match the expected assessment.</p>
+                    ) : (
+                      <div className="blue-finding-list grid min-h-0 flex-1 grid-cols-2 gap-1.5">
+                        {detectedVulnerabilities.map((vulnerability) => {
+                          const asset = assets.find(({ id }) => id === vulnerability.assetId)
+                          const boundary = trustBoundaries.find(({ id }) => id === vulnerability.boundaryId)
+                          const confirmed = game.identifiedVulnerabilities.includes(vulnerability.id)
+                          return (
+                            <article key={vulnerability.id} className="blue-finding-card flex min-h-0 flex-col justify-between border border-[#58685f] bg-[#17231f] p-2">
+                              <div>
+                                <p className="font-mono text-[7px] text-[#b9a879]">{vulnerability.id} · {vulnerability.category}</p>
+                                <h3 className="mt-1 text-[9px] font-bold leading-4 text-[#f1ead8]">{vulnerability.name}</h3>
+                                <p className="blue-finding-context mt-1 line-clamp-2 text-[8px] leading-3 text-[#c4cec4]">{asset?.name} · {boundary?.name}</p>
+                              </div>
+                              {confirmed ? (
+                                <span className="mt-1 font-mono text-[8px] font-bold text-[#a9d19f]">FINDING CONFIRMED</span>
+                              ) : (
+                                <button type="button" onClick={() => confirmVulnerability(vulnerability.id)} className="mt-1 self-start border border-[#a9c0a9] px-2 py-1 font-mono text-[8px] text-[#d8e6d1] hover:bg-[#3b5747]">CONFIRM FINDING</button>
+                              )}
+                            </article>
+                          )
+                        })}
+                      </div>
+                    )}
+                    <button type="button" onClick={handleRedoStride} className="mt-2 shrink-0 self-start border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[9px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO THREATS &amp; FINDINGS</button>
+                    <button type="button" onClick={() => setStep('effort')} disabled={!allDetectedFindingsConfirmed} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                      CONTINUE TO EFFORT ALLOCATION
+                    </button>
+                  </>
                 )}
-              </section>
+              </>
+            )}
 
-              <section className="mt-5 border border-[#87968c] bg-[#202d28]/90 p-4">
-                <div className="mb-3 flex items-end justify-between border-b border-[#5f7065] pb-2">
+            {step === 'effort' && (
+              <>
+                <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[9px] tracking-[0.15em] text-[#c7b78b]">MITIGATION EFFORT</p>
-                      <h2 className="text-sm font-bold text-[#f0e8d3]">Allocate points to every component and boundary</h2>
+                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 4 / 4 · MITIGATION EFFORT</p>
+                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select targets and assign effort points</h2>
                   </div>
-                    <p className="font-mono text-sm font-bold text-[#f0dca8]">EFFORT LEFT {teamEffortBudget - mitigationEffortSpent} / {teamEffortBudget}</p>
+                  <span className="shrink-0 font-mono text-[10px] font-bold text-[#f0dca8]">{mitigationEffortSpent}/{teamEffortBudget} USED</span>
                 </div>
-                  <p className="mb-3 text-[10px] leading-4 text-[#b6c0b3]">Allocate exactly {teamEffortBudget} points total across all eight mitigations to unlock the handoff. Each finding uses its component and boundary effort together.</p>
-                  <div className="grid gap-2 md:grid-cols-2">
-                    {strideTargets.map((target) => {
-                    return (
-                        <label key={target.id} className="flex items-center justify-between gap-3 border border-[#58685f] bg-[#17231f] p-3">
-                          <span>
-                            <span className="block font-mono text-[9px] text-[#b9a879]">{target.kind} MITIGATION</span>
-                            <span className="mt-1 block text-xs font-bold text-[#f1ead8]">{target.name}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
-                            <input
-                              type="number"
-                              min="0"
-                              max={teamEffortBudget - mitigationEffortSpent + game.mitigationPoints[target.id]}
-                              step="1"
-                              value={game.mitigationPoints[target.id]}
-                              onChange={(event) => setMitigationPoints(target.id, Number(event.currentTarget.value))}
-                              disabled={!game.strideLocked || game.phase !== 'preparation' || game.stage !== 'blue'}
-                              aria-label={`${target.name} mitigation effort points`}
-                              className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca] disabled:opacity-50"
-                            />
-                            PTS
-                          </span>
-                        </label>
-                    )
-                  })}
+                <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {strideTargets.map((target) => (
+                    <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={activeTarget === target.id} className={`truncate border px-1.5 py-1.5 text-left ${activeTarget === target.id ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
+                      <span className="block truncate font-mono text-[7px] text-[#b9a879]">{target.kind}</span>
+                      <span className="block truncate text-[9px] font-semibold">{target.name}</span>
+                    </button>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleLockDefenses}
-                  disabled={!canLockDefenses}
-                  className="mt-4 w-full border border-[#f0dca8] bg-[#d6c18d] px-3 py-3 text-xs font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40"
-                >
+                <div className="mt-3 flex min-h-0 flex-1 items-center justify-between gap-3 border border-[#58685f] bg-[#17231f] p-3">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[8px] text-[#b9a879]">{activeTargetDetails.kind} MITIGATION</p>
+                    <h3 className="mt-1 truncate text-sm font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
+                    <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">Choose how many of your 100 effort points to spend defending this target.</p>
+                  </div>
+                  <label className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
+                    <span className="sr-only">{activeTargetDetails.name} mitigation effort points</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max={teamEffortBudget - mitigationEffortSpent + game.mitigationPoints[activeTarget]}
+                      step="1"
+                      value={game.mitigationPoints[activeTarget]}
+                      onChange={(event) => setMitigationPoints(activeTarget, Number(event.currentTarget.value))}
+                      aria-label={`${activeTargetDetails.name} mitigation effort points`}
+                      className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca]"
+                    />
+                    PTS
+                  </label>
+                </div>
+                <button type="button" onClick={handleLockDefenses} disabled={!canLockDefenses} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   PASS MITIGATION ALLOCATIONS TO RED TEAM
                 </button>
-                <p className="mt-2 text-[10px] leading-4 text-[#b6c0b3]">
-                  Complete the diagram and STRIDE review, confirm the risks you found, then assign effort points to each component and boundary. You may proceed without finding every risk.
-                </p>
-              </section>
-            </section>
-          </section>
-        </div>
+                <p className="mt-1 shrink-0 text-[8px] leading-3 text-[#b6c0b3]">Allocate exactly {teamEffortBudget} points total. Select a target above or click it on the DFD; the handoff unlocks at {teamEffortBudget}/{teamEffortBudget}.</p>
+              </>
+            )}
+          </div>
+        </section>
       </main>
     </div>
   )

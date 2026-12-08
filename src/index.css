@@ -101,3 +101,50 @@
 		transform: none;
 	}
 }
+
+@media (max-height: 500px) and (min-width: 500px) {
+	.blue-play-main {
+		grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+		grid-template-rows: minmax(0, 1fr);
+	}
+
+	.blue-dfd {
+		border-radius: 1rem;
+	}
+
+	.blue-workflow {
+		padding: 0.375rem;
+	}
+
+	.blue-target-choices {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	.blue-brief-description,
+	.blue-stride-prompt,
+	.blue-finding-context {
+		display: none;
+	}
+
+	.blue-stride-categories {
+		grid-auto-rows: minmax(0, 1fr);
+	}
+
+	.blue-stride-card {
+		padding: 0.25rem;
+	}
+
+	.blue-finding-card {
+		padding: 0.25rem;
+	}
+
+	.blue-finding-card h3 {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.blue-finding-card button {
+		padding: 0.125rem 0.375rem;
+	}
+}
