@@ -24,7 +24,7 @@ export default function ResolutionView() {
             <dl className="mt-4 space-y-2 text-sm text-[#d0d8ce]">
               <div className="flex justify-between gap-3"><dt>Final score</dt><dd className="font-mono text-white">{game.blueScore}</dd></div>
               <div className="flex justify-between gap-3"><dt>Mitigation effort used</dt><dd className="font-mono text-white">{blueEffortSpent} / {teamEffortBudget}</dd></div>
-              <div className="flex justify-between gap-3"><dt>Confirmed findings</dt><dd className="font-mono text-white">{game.identifiedVulnerabilities.length}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Confirmed findings</dt><dd className="font-mono text-white">{game.identifiedFindings.length}</dd></div>
               <div className="flex justify-between gap-3"><dt>Attacks won</dt><dd className="font-mono text-[#a9d19f]">{blueWins}</dd></div>
             </dl>
           </article>
