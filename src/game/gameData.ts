@@ -19,34 +19,26 @@ export type StrideTargetId = AssetId | BoundaryId
 export type DiagramPoint = { x: number; y: number }
 export type BoundaryLine = { start: DiagramPoint; end: DiagramPoint }
 
-const boundaryFlows: Record<BoundaryId, BoundaryLine> = {
-  'customer-checkout': { start: { x: 180, y: 300 }, end: { x: 260, y: 300 } },
-  'payment-provider': { start: { x: 430, y: 260 }, end: { x: 770, y: 145 } },
-  'sensor-network': { start: { x: 320, y: 125 }, end: { x: 430, y: 125 } },
-  'store-cloud': { start: { x: 680, y: 375 }, end: { x: 760, y: 375 } },
+export const boundaryDrawingZones: Record<BoundaryId, { x: number; y: number; width: number; height: number }> = {
+  'customer-checkout': { x: 180, y: 255, width: 75, height: 90 },
+  'payment-provider': { x: 610, y: 135, width: 105, height: 100 },
+  'sensor-network': { x: 325, y: 85, width: 100, height: 90 },
+  'store-cloud': { x: 680, y: 340, width: 80, height: 90 },
 }
 
 export function isValidBoundaryLine(boundaryId: BoundaryId, line: BoundaryLine) {
-  const { start, end } = boundaryFlows[boundaryId]
+  if (!trustBoundaries.some(({ id }) => id === boundaryId)) return false
   const lineX = line.end.x - line.start.x
   const lineY = line.end.y - line.start.y
-  const flowX = end.x - start.x
-  const flowY = end.y - start.y
   const lineLength = Math.hypot(lineX, lineY)
-  const flowLength = Math.hypot(flowX, flowY)
   if (lineLength < 30 || [line.start.x, line.start.y, line.end.x, line.end.y].some((value) => !Number.isFinite(value) || value < 0)) return false
   if (line.start.x > 1000 || line.end.x > 1000 || line.start.y > 600 || line.end.y > 600) return false
 
-  const perpendicularity = Math.abs(lineX * flowX + lineY * flowY) / (lineLength * flowLength)
-  if (perpendicularity > 0.3) return false
-
-  const offsetX = start.x - line.start.x
-  const offsetY = start.y - line.start.y
-  const denominator = lineX * flowY - lineY * flowX
-  if (Math.abs(denominator) < 0.001) return false
-  const linePosition = (offsetX * flowY - offsetY * flowX) / denominator
-  const flowPosition = (offsetX * lineY - offsetY * lineX) / denominator
-  return linePosition >= 0 && linePosition <= 1 && flowPosition >= 0 && flowPosition <= 1
+  const { x, y, width, height } = boundaryDrawingZones[boundaryId]
+  const isInsideZone = ({ x: pointX, y: pointY }: DiagramPoint) => {
+    return pointX >= x && pointX <= x + width && pointY >= y && pointY <= y + height
+  }
+  return isInsideZone(line.start) && isInsideZone(line.end)
 }
 
 export const strideCategories = [
@@ -160,6 +152,13 @@ export const vulnerabilities = [
 ] as const
 
 export type VulnerabilityId = (typeof vulnerabilities)[number]['id']
+export type StrideFindingId = StrideTargetId
+export type StrideFinding = {
+  id: StrideFindingId
+  targetId: StrideTargetId
+  categories: StrideCategory[]
+  vulnerabilityIds: VulnerabilityId[]
+}
 
 export const teamEffortBudget = 100
 export const minimumAttackEffort = 1
@@ -177,7 +176,7 @@ export const strideTargets: { id: StrideTargetId; name: string; kind: 'COMPONENT
   ...trustBoundaries.map(({ id, name }) => ({ id, name, kind: 'BOUNDARY' as const })),
 ]
 
-export function getDetectedVulnerabilities(assessments: Partial<Record<string, 'threat' | 'clear'>>) {
+export function getAccuratelyAssessedTargets(assessments: Partial<Record<string, 'threat' | 'clear'>>) {
   function isAccuratelyAssessed(targetId: StrideTargetId) {
     return strideCategories.every(({ id: category }) => {
       const expected = vulnerabilities.some(({ assetId, boundaryId, category: riskCategory }) => {
@@ -187,11 +186,26 @@ export function getDetectedVulnerabilities(assessments: Partial<Record<string, '
     })
   }
 
-  const accuratelyAssessedTargets = new Set(strideTargets
+  return new Set(strideTargets
     .filter(({ id }) => isAccuratelyAssessed(id))
     .map(({ id }) => id))
+}
 
-  return vulnerabilities.filter(({ assetId, boundaryId }) => {
-    return accuratelyAssessedTargets.has(assetId) && accuratelyAssessedTargets.has(boundaryId)
+export function getDetectedFindings(assessments: Partial<Record<string, 'threat' | 'clear'>>): StrideFinding[] {
+  const accuratelyAssessedTargets = getAccuratelyAssessedTargets(assessments)
+  return strideTargets.flatMap(({ id: targetId }) => {
+    if (!accuratelyAssessedTargets.has(targetId)) return []
+
+    const targetVulnerabilities = vulnerabilities.filter(({ assetId, boundaryId }) => {
+      return assetId === targetId || boundaryId === targetId
+    })
+    if (targetVulnerabilities.length === 0) return []
+
+    return [{
+      id: targetId,
+      targetId,
+      categories: [...new Set(targetVulnerabilities.map(({ category }) => category))],
+      vulnerabilityIds: targetVulnerabilities.map(({ id }) => id),
+    }]
   })
 }

@@ -3,13 +3,16 @@ import { useNavigate } from 'react-router-dom'
 import { useGame } from '../game/useGame'
 import {
   assets,
+  boundaryDrawingZones,
   componentNotes,
-  getDetectedVulnerabilities,
+  getAccuratelyAssessedTargets,
+  getDetectedFindings,
   isValidBoundaryLine,
   strideCategories,
   strideTargets,
   teamEffortBudget,
   trustBoundaries,
+  vulnerabilities,
   type AssetId,
   type BoundaryId,
   type BoundaryLine,
@@ -48,7 +51,7 @@ export default function BlueView() {
     assessStride,
     confirmStride,
     redoStride,
-    confirmVulnerability,
+    confirmFinding,
     setMitigationPoints,
     lockDefenses,
   } = useGame()
@@ -61,7 +64,8 @@ export default function BlueView() {
   const [infoPageOpen, setInfoPageOpen] = useState(false)
   const [feedback, setFeedback] = useState('SELECT A COMPONENT BRIEF, THEN CLICK ITS DFD AREA')
 
-  const detectedVulnerabilities = getDetectedVulnerabilities(game.strideAssessments)
+  const detectedFindings = getDetectedFindings(game.strideAssessments)
+  const accuratelyAssessedTargets = getAccuratelyAssessedTargets(game.strideAssessments)
   const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
   const assessedTargets = strideTargets.filter(({ id }) => isTargetAssessed(game.strideAssessments, id)).length
   const activeTargetDetails = strideTargets.find(({ id }) => id === activeTarget) ?? strideTargets[0]
@@ -78,7 +82,8 @@ export default function BlueView() {
   const activeTargetReviewed = strideCategories.filter(({ id }) => {
     return Boolean(game.strideAssessments[`${activeTargetDetails.id}:${id}`])
   }).length
-  const allDetectedFindingsConfirmed = detectedVulnerabilities.every(({ id }) => game.identifiedVulnerabilities.includes(id))
+  const activeTargetCorrectlyAssessed = accuratelyAssessedTargets.has(activeTarget)
+  const allDetectedFindingsConfirmed = detectedFindings.every(({ id }) => game.identifiedFindings.includes(id))
 
   function handleIdentifyAsset(assetId: AssetId) {
     const asset = assets.find(({ id }) => id === assetId)
@@ -126,7 +131,7 @@ export default function BlueView() {
     setDrawingStart(null)
     setDrawingPreview(null)
     if (!isValidBoundaryLine(activeBoundary, line)) {
-      setFeedback('DRAW A LINE THAT CROSSES THIS FLOW AT A RIGHT ANGLE')
+      setFeedback('WRONG BOX FOR THIS BOUNDARY, OR LINE TOO SHORT · TRY AGAIN')
       return
     }
     identifyBoundary(activeBoundary, line)
@@ -137,7 +142,7 @@ export default function BlueView() {
   function advanceToBoundaries() {
     if (game.identifiedAssets.length === assets.length) {
       setStep('boundaries')
-      setFeedback('SELECT A TRUST BOUNDARY BRIEF, THEN DRAW ACROSS ITS FLOW')
+      setFeedback('SELECT A TRUST BOUNDARY BRIEF, THEN DRAW INSIDE A BOX')
     }
   }
 
@@ -239,6 +244,36 @@ export default function BlueView() {
                 <rect x="770" y="85" width="160" height="75" rx="9" fill="#f5f1e5" stroke="#8b8067" strokeWidth="2" />
                 <text x="850" y="117" textAnchor="middle" fill="#5b594c" fontSize="12" fontFamily="monospace">PAYMENT PROVIDER</text>
                 <text x="850" y="138" textAnchor="middle" fill="#777466" fontSize="10" fontFamily="monospace">EXTERNAL ENTITY</text>
+                {step === 'boundaries' && trustBoundaries.map(({ id }) => {
+                  const { x, y, width, height } = boundaryDrawingZones[id]
+                  return (
+                    <g key={id} pointerEvents="none">
+                      <rect
+                        x={x}
+                        y={y}
+                        width={width}
+                        height={height}
+                        rx="5"
+                        fill="#d3d5d2"
+                        fillOpacity="0.82"
+                        stroke="#747b76"
+                        strokeWidth="2"
+                        strokeDasharray="7 5"
+                      />
+                      <text
+                        x={x + width / 2}
+                        y={y + height / 2 + 4}
+                        textAnchor="middle"
+                        fill="#3c423e"
+                        fontSize="11"
+                        fontWeight="bold"
+                        fontFamily="monospace"
+                      >
+                        DRAW ZONE
+                      </text>
+                    </g>
+                  )
+                })}
                 <path d="M180 300 H260" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
                 <path d="M430 300 H465 V375 H500" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
                 <path d="M680 375 H760" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
@@ -309,7 +344,7 @@ export default function BlueView() {
                 <svg
                   viewBox="0 0 1000 600"
                   role="img"
-                  aria-label={activeBoundary ? `Drag to draw the ${trustBoundaries.find(({ id }) => id === activeBoundary)?.name} trust boundary across its flow arrow` : 'Select a trust boundary brief before drawing'}
+                  aria-label={activeBoundary ? `Draw the ${trustBoundaries.find(({ id }) => id === activeBoundary)?.name} boundary inside its assigned box` : 'Select a trust boundary brief before drawing inside a box'}
                   className="absolute inset-0 z-30 h-full w-full touch-none cursor-crosshair"
                   onPointerDown={handleBoundaryPointerDown}
                   onPointerMove={handleBoundaryPointerMove}
@@ -435,11 +470,11 @@ export default function BlueView() {
                 <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
                     <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 2 / 4 · TRUST BOUNDARIES</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select a brief, then draw across its flow</h2>
+                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select a brief, then draw inside its assigned box</h2>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{game.identifiedBoundaries.length}/{trustBoundaries.length}</span>
                 </div>
-                <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Drag a dashed line across the matching arrow at a right angle.</p>
+                <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Draw a line at least 30 units long with both ends inside one box. Each boundary is only accepted in its assigned draw zone.</p>
                 <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
                   {trustBoundaries.map((boundary) => {
                     const isDrawn = game.identifiedBoundaries.includes(boundary.id)
@@ -450,7 +485,7 @@ export default function BlueView() {
                         type="button"
                         onClick={() => {
                           setActiveBoundary(isActive ? null : boundary.id)
-                          setFeedback(isActive ? 'SELECT A TRUST BOUNDARY BRIEF, THEN DRAW ON THE DFD' : 'BOUNDARY BRIEF SELECTED · DRAG ACROSS ITS FLOW ARROW')
+                          setFeedback(isActive ? 'SELECT A TRUST BOUNDARY BRIEF, THEN DRAW INSIDE A BOX' : 'BOUNDARY SELECTED · DRAW INSIDE ITS ASSIGNED BOX')
                         }}
                         disabled={isDrawn}
                         aria-pressed={isActive}
@@ -476,7 +511,7 @@ export default function BlueView() {
                     <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 3 / 4 · {game.strideLocked ? 'FINDING REVIEW' : 'STRIDE THREAT MODEL'}</p>
                     <h2 className="text-sm font-bold text-[#f0e8d3]">{game.strideLocked ? 'Review surfaced findings' : 'Click a DFD node or boundary line to assess it'}</h2>
                   </div>
-                  <span className="shrink-0 font-mono text-[9px] text-[#c7b78b]">{game.strideLocked ? `${game.identifiedVulnerabilities.length}/${detectedVulnerabilities.length} CONFIRMED` : `${assessedTargets}/${strideTargets.length} DONE`}</span>
+                  <span className="shrink-0 font-mono text-[9px] text-[#c7b78b]">{game.strideLocked ? `${game.identifiedFindings.length}/${detectedFindings.length} CONFIRMED` : `${assessedTargets}/${strideTargets.length} DONE`}</span>
                 </div>
                 {!game.strideLocked ? (
                   <>
@@ -523,26 +558,26 @@ export default function BlueView() {
                   </>
                 ) : (
                   <>
-                    <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Findings appear only when all six STRIDE answers are correct for both the component and its trust boundary.</p>
-                    {detectedVulnerabilities.length === 0 ? (
-                      <p className="flex-1 py-3 text-xs leading-5 text-[#b6c0b3]">No findings surfaced. Recheck the STRIDE answers; marking every category as a threat does not match the expected assessment.</p>
+                    <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Each correctly modelled component or trust boundary reveals its own STRIDE findings independently.</p>
+                    {detectedFindings.length === 0 ? (
+                      <p className="flex-1 py-3 text-xs leading-5 text-[#b6c0b3]">No findings surfaced. Recheck the STRIDE answers; marking every category as a threat does not match the expected assessment. {accuratelyAssessedTargets.size === 0 ? 'No targets are eligible for mitigation yet; redo the threat model to correct the assessments.' : 'Only targets with all six STRIDE answers correct can receive mitigation.'}</p>
                     ) : (
                       <div className="blue-finding-list grid min-h-0 flex-1 grid-cols-2 gap-1.5">
-                        {detectedVulnerabilities.map((vulnerability) => {
-                          const asset = assets.find(({ id }) => id === vulnerability.assetId)
-                          const boundary = trustBoundaries.find(({ id }) => id === vulnerability.boundaryId)
-                          const confirmed = game.identifiedVulnerabilities.includes(vulnerability.id)
+                        {detectedFindings.map((finding) => {
+                          const relatedRisks = vulnerabilities.filter(({ id }) => finding.vulnerabilityIds.includes(id))
+                          const target = strideTargets.find(({ id }) => id === finding.targetId)
+                          const confirmed = game.identifiedFindings.includes(finding.id)
                           return (
-                            <article key={vulnerability.id} className="blue-finding-card flex min-h-0 flex-col justify-between border border-[#58685f] bg-[#17231f] p-2">
+                            <article key={finding.id} className="blue-finding-card flex min-h-0 flex-col justify-between border border-[#58685f] bg-[#17231f] p-2">
                               <div>
-                                <p className="font-mono text-[7px] text-[#b9a879]">{vulnerability.id} · {vulnerability.category}</p>
-                                <h3 className="mt-1 text-[9px] font-bold leading-4 text-[#f1ead8]">{vulnerability.name}</h3>
-                                <p className="blue-finding-context mt-1 line-clamp-2 text-[8px] leading-3 text-[#c4cec4]">{asset?.name} · {boundary?.name}</p>
+                                <p className="font-mono text-[7px] text-[#b9a879]">{target?.kind} · {target?.name}</p>
+                                <h3 className="mt-1 text-[9px] font-bold leading-4 text-[#f1ead8]">Threats identified: {finding.categories.join(', ')}</h3>
+                                <p className="blue-finding-context mt-1 line-clamp-2 text-[8px] leading-3 text-[#c4cec4]">{relatedRisks.map(({ name }) => name).join(' · ')}</p>
                               </div>
                               {confirmed ? (
                                 <span className="mt-1 font-mono text-[8px] font-bold text-[#a9d19f]">FINDING CONFIRMED</span>
                               ) : (
-                                <button type="button" onClick={() => confirmVulnerability(vulnerability.id)} className="mt-1 self-start border border-[#a9c0a9] px-2 py-1 font-mono text-[8px] text-[#d8e6d1] hover:bg-[#3b5747]">CONFIRM FINDING</button>
+                                <button type="button" onClick={() => confirmFinding(finding.id)} className="mt-1 self-start border border-[#a9c0a9] px-2 py-1 font-mono text-[8px] text-[#d8e6d1] hover:bg-[#3b5747]">CONFIRM FINDING</button>
                               )}
                             </article>
                           )
@@ -550,7 +585,7 @@ export default function BlueView() {
                       </div>
                     )}
                     <button type="button" onClick={handleRedoStride} className="mt-2 shrink-0 self-start border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[9px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO THREATS &amp; FINDINGS</button>
-                    <button type="button" onClick={() => setStep('effort')} disabled={!allDetectedFindingsConfirmed} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                    <button type="button" onClick={() => setStep('effort')} disabled={!allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                       CONTINUE TO EFFORT ALLOCATION
                     </button>
                   </>
@@ -572,6 +607,7 @@ export default function BlueView() {
                     <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={activeTarget === target.id} className={`truncate border px-1.5 py-1.5 text-left ${activeTarget === target.id ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
                       <span className="block truncate font-mono text-[7px] text-[#b9a879]">{target.kind}</span>
                       <span className="block truncate text-[9px] font-semibold">{target.name}</span>
+                      <span className={`block truncate font-mono text-[7px] ${accuratelyAssessedTargets.has(target.id) ? 'text-[#a9d19f]' : 'text-[#d9a394]'}`}>{accuratelyAssessedTargets.has(target.id) ? 'STRIDE VERIFIED' : 'NOT VERIFIED · NO MITIGATION'}</span>
                     </button>
                   ))}
                 </div>
@@ -579,7 +615,7 @@ export default function BlueView() {
                   <div className="min-w-0">
                     <p className="font-mono text-[8px] text-[#b9a879]">{activeTargetDetails.kind} MITIGATION</p>
                     <h3 className="mt-1 truncate text-sm font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
-                    <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">Choose how many of your 100 effort points to spend defending this target.</p>
+                    <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">{activeTargetCorrectlyAssessed ? 'Choose how many of your 100 effort points to spend defending this target.' : 'This target has an incorrect STRIDE assessment. Redo the threat model to correct it before assigning mitigation effort.'}</p>
                   </div>
                   <label className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
                     <span className="sr-only">{activeTargetDetails.name} mitigation effort points</span>
@@ -591,7 +627,8 @@ export default function BlueView() {
                       value={game.mitigationPoints[activeTarget]}
                       onChange={(event) => setMitigationPoints(activeTarget, Number(event.currentTarget.value))}
                       aria-label={`${activeTargetDetails.name} mitigation effort points`}
-                      className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca]"
+                      disabled={!activeTargetCorrectlyAssessed}
+                      className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca] disabled:cursor-not-allowed disabled:opacity-40"
                     />
                     PTS
                   </label>
