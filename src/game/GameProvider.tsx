@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { assets, getAccuratelyAssessedTargets, getDetectedFindings, isValidBoundaryLine, maxAttackSelections, minimumAttackEffort, strideCategories, strideTargets, teamEffortBudget, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type BoundaryLine, type StrideCategory, type StrideFindingId, type StrideTargetId, type VulnerabilityId } from './gameData'
+import { assets, getDetectedFindings, getMitigatableTargets, isValidBoundaryLine, maxAttackSelections, minimumAttackEffort, strideCategories, strideTargets, teamEffortBudget, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type BoundaryLine, type StrideCategory, type StrideFindingId, type StrideTargetId, type VulnerabilityId } from './gameData'
 import { GameContext, type AttackResult, type GameState } from './gameContext'
 
 function emptyMitigations(): Record<StrideTargetId, number> {
@@ -32,8 +32,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     && game.identifiedBoundaries.length === trustBoundaries.length
   const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
   const hasCompleteStrideAssessment = strideTargets.every(({ id }) => strideCategories.every(({ id: category }) => game.strideAssessments[`${id}:${category}`]))
-  const accuratelyAssessedTargets = getAccuratelyAssessedTargets(game.strideAssessments)
   const surfacedFindings = getDetectedFindings(game.strideAssessments)
+  const mitigatableTargets = getMitigatableTargets(game.strideAssessments, game.identifiedFindings)
   const hasConfirmedFindings = surfacedFindings.every(({ id }) => game.identifiedFindings.includes(id))
   const canConfirmStride = hasCompleteDiagram
     && hasCompleteStrideAssessment
@@ -44,7 +44,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     && game.identifiedAssets.length === assets.length
     && game.identifiedBoundaries.length === trustBoundaries.length
     && strideTargets.every(({ id }) => Number.isInteger(game.mitigationPoints[id])
-      && (accuratelyAssessedTargets.has(id) || game.mitigationPoints[id] === 0))
+      && (mitigatableTargets.has(id) || game.mitigationPoints[id] === 0))
     && hasConfirmedFindings
     && mitigationEffortSpent === teamEffortBudget
     && game.stage === 'blue'
@@ -109,9 +109,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (!strideTargets.some(({ id }) => id === targetId)
       || !Number.isInteger(points) || points < 0 || points > teamEffortBudget
       || !game.strideLocked || !hasConfirmedFindings
-      || !accuratelyAssessedTargets.has(targetId)) return
+      || !mitigatableTargets.has(targetId)) return
     setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
-      || !getAccuratelyAssessedTargets(current.strideAssessments).has(targetId)
+      || !getMitigatableTargets(current.strideAssessments, current.identifiedFindings).has(targetId)
       ? current
       : (() => {
         const spent = strideTargets.reduce((sum, { id }) => {

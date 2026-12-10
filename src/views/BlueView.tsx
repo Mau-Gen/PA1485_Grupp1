@@ -7,6 +7,7 @@ import {
   componentNotes,
   getAccuratelyAssessedTargets,
   getDetectedFindings,
+  getMitigatableTargets,
   isValidBoundaryLine,
   strideCategories,
   strideTargets,
@@ -66,6 +67,7 @@ export default function BlueView() {
 
   const detectedFindings = getDetectedFindings(game.strideAssessments)
   const accuratelyAssessedTargets = getAccuratelyAssessedTargets(game.strideAssessments)
+  const mitigatableTargets = getMitigatableTargets(game.strideAssessments, game.identifiedFindings)
   const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
   const assessedTargets = strideTargets.filter(({ id }) => isTargetAssessed(game.strideAssessments, id)).length
   const activeTargetDetails = strideTargets.find(({ id }) => id === activeTarget) ?? strideTargets[0]
@@ -83,6 +85,7 @@ export default function BlueView() {
     return Boolean(game.strideAssessments[`${activeTargetDetails.id}:${id}`])
   }).length
   const activeTargetCorrectlyAssessed = accuratelyAssessedTargets.has(activeTarget)
+  const activeTargetMitigatable = mitigatableTargets.has(activeTarget)
   const allDetectedFindingsConfirmed = detectedFindings.every(({ id }) => game.identifiedFindings.includes(id))
 
   function handleIdentifyAsset(assetId: AssetId) {
@@ -560,7 +563,7 @@ export default function BlueView() {
                   <>
                     <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Each correctly modelled component or trust boundary reveals its own STRIDE findings independently.</p>
                     {detectedFindings.length === 0 ? (
-                      <p className="flex-1 py-3 text-xs leading-5 text-[#b6c0b3]">No findings surfaced. Recheck the STRIDE answers; marking every category as a threat does not match the expected assessment. {accuratelyAssessedTargets.size === 0 ? 'No targets are eligible for mitigation yet; redo the threat model to correct the assessments.' : 'Only targets with all six STRIDE answers correct can receive mitigation.'}</p>
+                      <p className="flex-1 py-3 text-xs leading-5 text-[#b6c0b3]">No findings surfaced. Recheck the STRIDE answers; mitigation is only available for targets with a confirmed finding.</p>
                     ) : (
                       <div className="blue-finding-list grid min-h-0 flex-1 grid-cols-2 gap-1.5">
                         {detectedFindings.map((finding) => {
@@ -585,7 +588,7 @@ export default function BlueView() {
                       </div>
                     )}
                     <button type="button" onClick={handleRedoStride} className="mt-2 shrink-0 self-start border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[9px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO THREATS &amp; FINDINGS</button>
-                    <button type="button" onClick={() => setStep('effort')} disabled={!allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                    <button type="button" onClick={() => setStep('effort')} disabled={!allDetectedFindingsConfirmed || detectedFindings.length === 0} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                       CONTINUE TO EFFORT ALLOCATION
                     </button>
                   </>
@@ -607,7 +610,7 @@ export default function BlueView() {
                     <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={activeTarget === target.id} className={`truncate border px-1.5 py-1.5 text-left ${activeTarget === target.id ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
                       <span className="block truncate font-mono text-[7px] text-[#b9a879]">{target.kind}</span>
                       <span className="block truncate text-[9px] font-semibold">{target.name}</span>
-                      <span className={`block truncate font-mono text-[7px] ${accuratelyAssessedTargets.has(target.id) ? 'text-[#a9d19f]' : 'text-[#d9a394]'}`}>{accuratelyAssessedTargets.has(target.id) ? 'STRIDE VERIFIED' : 'NOT VERIFIED · NO MITIGATION'}</span>
+                      <span className={`block truncate font-mono text-[7px] ${mitigatableTargets.has(target.id) ? 'text-[#a9d19f]' : 'text-[#d9a394]'}`}>{mitigatableTargets.has(target.id) ? 'FINDING CONFIRMED' : 'NO CONFIRMED FINDING · NO MITIGATION'}</span>
                     </button>
                   ))}
                 </div>
@@ -615,7 +618,7 @@ export default function BlueView() {
                   <div className="min-w-0">
                     <p className="font-mono text-[8px] text-[#b9a879]">{activeTargetDetails.kind} MITIGATION</p>
                     <h3 className="mt-1 truncate text-sm font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
-                    <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">{activeTargetCorrectlyAssessed ? 'Choose how many of your 100 effort points to spend defending this target.' : 'This target has an incorrect STRIDE assessment. Redo the threat model to correct it before assigning mitigation effort.'}</p>
+                    <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">{!activeTargetCorrectlyAssessed ? 'This target has an incorrect STRIDE assessment. Redo the threat model to correct it before assigning mitigation effort.' : activeTargetMitigatable ? 'Choose how many of your 100 effort points to spend defending this target.' : 'This target has no confirmed STRIDE finding and cannot receive mitigation effort.'}</p>
                   </div>
                   <label className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
                     <span className="sr-only">{activeTargetDetails.name} mitigation effort points</span>
@@ -627,7 +630,7 @@ export default function BlueView() {
                       value={game.mitigationPoints[activeTarget]}
                       onChange={(event) => setMitigationPoints(activeTarget, Number(event.currentTarget.value))}
                       aria-label={`${activeTargetDetails.name} mitigation effort points`}
-                      disabled={!activeTargetCorrectlyAssessed}
+                      disabled={!activeTargetMitigatable}
                       className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca] disabled:cursor-not-allowed disabled:opacity-40"
                     />
                     PTS

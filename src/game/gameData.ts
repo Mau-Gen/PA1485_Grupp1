@@ -209,3 +209,13 @@ export function getDetectedFindings(assessments: Partial<Record<string, 'threat'
     }]
   })
 }
+
+export function getMitigatableTargets(
+  assessments: Partial<Record<string, 'threat' | 'clear'>>,
+  identifiedFindings: StrideFindingId[],
+) {
+  const accuratelyAssessedTargets = getAccuratelyAssessedTargets(assessments)
+  return new Set(strideTargets
+    .filter(({ id }) => accuratelyAssessedTargets.has(id) && identifiedFindings.includes(id))
+    .map(({ id }) => id))
+}
