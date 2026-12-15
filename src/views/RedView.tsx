@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useGame } from '../game/useGame'
-import { assets, maxAttackSelections, minimumAttackEffort, teamEffortBudget, vulnerabilities, type VulnerabilityId } from '../game/gameData'
+import { assets, maxAttackSelections, minimumAttackEffort, redEffortBudget, vulnerabilities, type VulnerabilityId } from '../game/gameData'
 
 type DesktopWindow = 'terminal' | VulnerabilityId
 
@@ -10,15 +10,19 @@ export default function RedView() {
   const [lines, setLines] = useState([
     'THREMOLIA RED TEAM WORKSTATION  v1.4',
     'Isolated training environment. No external systems are contacted.',
-    'Preparation: ping, scan <host>, list, inspect <id>, select <id>. Attack: attack <id> <points>. Share 100 effort across all attacks.',
+    'Preparation: ping, scan every host, list, inspect <id>, select <id>. Attack: attack <id> <points>. Share 100 effort across all attacks.',
   ])
   const terminalOutputRef = useRef<HTMLDivElement>(null)
   const { game, discoverAssets, discoverVulnerabilities, selectAttack, beginAttackPhase, resolveAttack } = useGame()
   const spentAttackEffort = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
   const pendingAttacks = game.selectedAttacks.length - game.attackResults.length
-  const maxAttackPoints = Math.max(0, teamEffortBudget - spentAttackEffort - Math.max(0, pendingAttacks - 1) * minimumAttackEffort)
+  const scannedAssetCount = assets.filter(({ id }) => vulnerabilities
+    .filter(({ assetId }) => assetId === id)
+    .every(({ id: vulnerabilityId }) => game.discoveredVulnerabilities.includes(vulnerabilityId))).length
+  const allAssetsScanned = scannedAssetCount === assets.length
+  const maxAttackPoints = Math.max(0, redEffortBudget - spentAttackEffort - Math.max(0, pendingAttacks - 1) * minimumAttackEffort)
   const minAttackPoints = pendingAttacks === 1
-    ? teamEffortBudget - spentAttackEffort
+    ? redEffortBudget - spentAttackEffort
     : minimumAttackEffort
 
   useEffect(() => {
@@ -39,7 +43,7 @@ export default function RedView() {
     let response: string[]
 
     if (action === 'help') {
-      response = ['ping | assets | scan <IP-or-host> | list | inspect <VULN-ID> | select <VULN-ID>', 'status | phase attack | attack <VULN-ID> <POINTS: 1 to available>']
+      response = ['ping | assets | scan every host | list | inspect <VULN-ID> | select <VULN-ID>', 'status | phase attack | attack <VULN-ID> <POINTS: 1 to available>']
     } else if (action === 'ping') {
       if (game.phase !== 'preparation') {
         response = ['Asset discovery is only available during preparation.']
@@ -99,14 +103,17 @@ export default function RedView() {
         `Phase: ${game.phase}`,
         `Assets discovered: ${game.discoveredAssets.length}`,
         `Vulnerabilities identified: ${game.discoveredVulnerabilities.length}`,
+        `Components scanned: ${scannedAssetCount} / ${assets.length}`,
         `Selected attacks: ${game.selectedAttacks.length ? game.selectedAttacks.join(', ') : 'none'}`,
         `Attacks simulated: ${game.attackResults.length}`,
-        `Attack effort spent: ${spentAttackEffort} / ${teamEffortBudget}`,
+        `Attack effort spent: ${spentAttackEffort} / ${redEffortBudget}`,
         `Effort available for this attack: ${maxAttackPoints}`,
       ]
     } else if (action === 'phase' && args[0]?.toLowerCase() === 'attack') {
       if (game.selectedAttacks.length === 0) {
         response = ['Select at least one briefing before starting the attack phase.']
+      } else if (!allAssetsScanned) {
+        response = [`Scan every component first (${scannedAssetCount}/${assets.length} scanned).`]
       } else if (beginAttackPhase()) {
         response = ['Attack phase started. Use "attack <ID> <POINTS>" to run each local simulation.']
       } else {
@@ -148,7 +155,7 @@ export default function RedView() {
             <p className="text-[10px] text-[#b8e5d3]">THREMOLIA SYSTEMS / TRAINING NODE 04</p>
           </div>
           <div className="text-right text-[10px] leading-4 text-[#d7f5e8]">
-            <div>EFFORT: {spentAttackEffort} / {teamEffortBudget} USED</div>
+            <div>EFFORT: {spentAttackEffort} / {redEffortBudget} USED</div>
             <div>NETWORK: ISOLATED</div>
             <div>HOSTS: {game.discoveredAssets.length}/{assets.length} FOUND</div>
             <div>PHASE: <span className={game.phase === 'attack' ? 'text-[#ffb2a5]' : 'text-[#fff3bc]'}>{game.phase.toUpperCase()}</span></div>
@@ -227,16 +234,19 @@ export default function RedView() {
                       onClick={() => {
                         if (beginAttackPhase()) setLines((current) => [...current, 'Attack phase started. Use "attack <VULN-ID>" to simulate each selected option.'])
                       }}
-                      disabled={game.selectedAttacks.length === 0}
+                      disabled={game.selectedAttacks.length === 0 || !allAssetsScanned}
                       className="mt-2 self-start border border-[#dfb7a9] px-3 py-1.5 text-[10px] font-bold text-[#ffe1d4] enabled:hover:bg-[#4a2925] disabled:opacity-40"
                     >
                       BEGIN ATTACK PHASE
                     </button>
                   )}
-                  {game.phase === 'attack' && <p className="mt-2 shrink-0 border-t border-[#315238] pt-2 text-[10px] text-[#ffe1d4]">{pendingAttacks} attacks left · {spentAttackEffort}/{teamEffortBudget} effort used · {minAttackPoints}–{maxAttackPoints} points on this attack. Spend all remaining effort on the final attack.</p>}
+                  {game.phase === 'preparation' && !allAssetsScanned && (
+                    <p className="mt-1 text-[9px] text-[#ffe1d4]">Scan every component before starting the attack phase ({scannedAssetCount}/{assets.length} scanned).</p>
+                  )}
+                  {game.phase === 'attack' && <p className="mt-2 shrink-0 border-t border-[#315238] pt-2 text-[10px] text-[#ffe1d4]">{pendingAttacks} attacks left · {spentAttackEffort}/{redEffortBudget} effort used · {minAttackPoints}–{maxAttackPoints} points on this attack. Spend all remaining effort on the final attack.</p>}
                 </div>
               ) : currentBriefing ? (
-                <article className="min-h-0 flex-1 overflow-hidden border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#fffdf5] p-3 sm:p-4">
+                <article className="min-h-0 flex-1 overflow-y-auto border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#fffdf5] p-3 sm:p-4">
                   <div className="mx-auto max-w-2xl">
                     <div className="flex items-start justify-between gap-4 border-b-2 border-[#303030] pb-3">
                       <div>

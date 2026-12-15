@@ -120,12 +120,6 @@
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 
-	.blue-brief-description,
-	.blue-stride-prompt,
-	.blue-finding-context {
-		display: none;
-	}
-
 	.blue-stride-categories {
 		grid-auto-rows: minmax(0, 1fr);
 	}
@@ -136,12 +130,6 @@
 
 	.blue-finding-card {
 		padding: 0.25rem;
-	}
-
-	.blue-finding-card h3 {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
 	.blue-finding-card button {

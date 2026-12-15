@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { AssetId, BoundaryId, BoundaryLine, StrideCategory, StrideFindingId, StrideTargetId, VulnerabilityId } from './gameData'
+import type { AssetId, BoundaryId, BoundaryLine, StrideCategory, StrideTargetId, VulnerabilityId } from './gameData'
 
 export type GamePhase = 'preparation' | 'attack' | 'complete'
 export type GameStage = 'blue' | 'red'
@@ -9,6 +9,7 @@ export type AttackResult = {
   status: 'blue' | 'red' | 'draw'
   attackPoints: number
   defensePoints: number
+  multiplier: number
   pointsAwarded: number
 }
 
@@ -22,8 +23,8 @@ export type GameState = {
   confirmedStrideTargets: StrideTargetId[]
   revealedStrideHints: StrideTargetId[]
   hintPenaltyPoints: number
-  identifiedFindings: StrideFindingId[]
-  mitigationPoints: Record<StrideTargetId, number>
+  identifiedFindings: VulnerabilityId[]
+  mitigationPoints: Record<VulnerabilityId, number>
   blueScore: number
   redScore: number
   discoveredAssets: AssetId[]
@@ -42,7 +43,7 @@ export type GameContextValue = {
   showStrideHint: (targetId: StrideTargetId) => void
   confirmStride: (targetId: StrideTargetId) => boolean
   redoStride: () => boolean
-  setMitigationPoints: (targetId: StrideTargetId, points: number) => void
+  setMitigationPoints: (vulnerabilityId: VulnerabilityId, points: number) => void
   lockDefenses: () => boolean
   discoverAssets: () => void
   discoverVulnerabilities: (assetId: AssetId) => VulnerabilityId[]
