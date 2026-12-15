@@ -104,17 +104,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
       || game.confirmedStrideTargets.includes(targetId)
       || game.phase !== 'preparation'
       || game.stage !== 'blue') return false
-    const findings = getDetectedFindings(game.strideAssessments)
-      .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
-      .map(({ id }) => id)
     setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
       || current.confirmedStrideTargets.includes(targetId)
       ? current
-      : {
-        ...current,
-        confirmedStrideTargets: [...current.confirmedStrideTargets, targetId],
-        identifiedFindings: [...new Set([...current.identifiedFindings, ...findings])],
-      })
+      : (() => {
+        const findings = getDetectedFindings(current.strideAssessments)
+          .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
+          .map(({ id }) => id)
+        return {
+          ...current,
+          confirmedStrideTargets: [...current.confirmedStrideTargets, targetId],
+          identifiedFindings: [...new Set([...current.identifiedFindings, ...findings])],
+        }
+      })())
     return true
   }
 
@@ -127,6 +129,31 @@ export function GameProvider({ children }: { children: ReactNode }) {
       identifiedFindings: [],
       mitigationPoints: emptyMitigations(),
     }))
+    return true
+  }
+
+  function redoStrideTarget(targetId: StrideTargetId) {
+    if (!strideTargets.some(({ id }) => id === targetId)
+      || !game.confirmedStrideTargets.includes(targetId)
+      || game.phase !== 'preparation'
+      || game.stage !== 'blue') return false
+    setGame((current) => current.phase !== 'preparation'
+      || current.stage !== 'blue'
+      || !current.confirmedStrideTargets.includes(targetId)
+      ? current
+      : {
+        ...current,
+        strideAssessments: {
+          ...current.strideAssessments,
+          ...Object.fromEntries(strideCategories.map(({ id: category }) => [
+            `${targetId}:${category}`,
+            'clear',
+          ])),
+        },
+        confirmedStrideTargets: current.confirmedStrideTargets.filter((id) => id !== targetId),
+        identifiedFindings: current.identifiedFindings.filter((id) => id !== targetId),
+        mitigationPoints: { ...current.mitigationPoints, [targetId]: 0 },
+      })
     return true
   }
 
@@ -236,6 +263,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showStrideHint,
       confirmStride,
       redoStride,
+      redoStrideTarget,
       setMitigationPoints,
       lockDefenses,
       discoverAssets,
