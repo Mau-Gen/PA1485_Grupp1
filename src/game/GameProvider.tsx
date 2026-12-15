@@ -144,11 +144,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setGame((current) => {
       if (current.phase !== 'preparation' || current.stage !== 'blue'
         || !current.confirmedStrideTargets.includes(targetId)) return current
-      const findingIds = getDetectedFindings(current.strideAssessments)
-        .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
-        .flatMap(({ vulnerabilityIds }) => vulnerabilityIds)
+      const remainingTargets = current.confirmedStrideTargets.filter((id) => id !== targetId)
+      const identifiedFindings = [...new Set(getDetectedFindings(current.strideAssessments)
+        .filter(({ targetId: findingTargetId }) => remainingTargets.includes(findingTargetId))
+        .flatMap(({ vulnerabilityIds }) => vulnerabilityIds))]
       const mitigationPoints = vulnerabilities.reduce((points, { id }) => {
-        points[id] = findingIds.includes(id) ? 0 : current.mitigationPoints[id]
+        points[id] = identifiedFindings.includes(id) ? current.mitigationPoints[id] : 0
         return points
       }, emptyMitigations())
       return {
@@ -161,7 +162,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           ])),
         },
         confirmedStrideTargets: current.confirmedStrideTargets.filter((id) => id !== targetId),
-        identifiedFindings: current.identifiedFindings.filter((id) => !findingIds.includes(id)),
+        identifiedFindings,
         mitigationPoints,
       }
     })

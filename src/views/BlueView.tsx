@@ -21,7 +21,6 @@ import {
   type BoundaryLine,
   type DiagramPoint,
   type StrideTargetId,
-  type VulnerabilityId,
 } from '../game/gameData'
 
 type BlueStep = 'components' | 'boundaries' | 'stride' | 'effort'
@@ -60,8 +59,8 @@ const tutorialContent: Record<BlueStep, { title: string; whatToDo: string; goodT
   },
   effort: {
     title: 'Allocate mitigation effort',
-    whatToDo: 'Select a verified target and assign effort points to defend it.',
-    goodToKnow: 'Only accurately assessed targets can receive mitigation. Spend the available effort before locking defenses.',
+    whatToDo: 'Assign mitigation effort to each correctly identified threat that Red can attack.',
+    goodToKnow: 'Each threat has its own allocation, compared directly with Red’s effort on that same attack.',
   },
 }
 
@@ -88,7 +87,6 @@ export default function BlueView() {
   const [drawingPreview, setDrawingPreview] = useState<BoundaryLine | null>(null)
   const [activeTarget, setActiveTarget] = useState<StrideTargetId>(strideTargets[0].id)
   const [activeTargetFindingIndex, setActiveTargetFindingIndex] = useState(0)
-  const [activeMitigationFinding, setActiveMitigationFinding] = useState<VulnerabilityId>(vulnerabilities[0].id)
   const [infoPageOpen, setInfoPageOpen] = useState(false)
   const [tutorialDisabled, setTutorialDisabled] = useState(() => {
     return localStorage.getItem(tutorialPreferenceKey) === 'true'
@@ -130,9 +128,6 @@ export default function BlueView() {
     return vulnerabilityIds.every((id) => game.identifiedFindings.includes(id))
   })
   const mitigationFindings = vulnerabilities.filter(({ id }) => game.identifiedFindings.includes(id))
-  const activeMitigationVulnerability = vulnerabilities.find(({ id }) => id === activeMitigationFinding) ?? vulnerabilities[0]
-  const activeMitigationIndex = mitigationFindings.findIndex(({ id }) => id === activeMitigationVulnerability.id)
-  const activeMitigationEffort = game.mitigationPoints[activeMitigationVulnerability.id]
   const activeTutorial = tutorialStep ? tutorialContent[tutorialStep] : null
 
   function showTutorial(stepId: BlueStep) {
@@ -255,10 +250,6 @@ export default function BlueView() {
     const target = strideTargets.find(({ id }) => id === targetId)
     if (target) {
       setFeedback(`${target.name.toUpperCase()} SELECTED`)
-      const relatedFinding = vulnerabilities.find(({ id, assetId, boundaryId }) => {
-        return (assetId === targetId || boundaryId === targetId) && game.identifiedFindings.includes(id)
-      })
-      if (step === 'effort' && relatedFinding) setActiveMitigationFinding(relatedFinding.id)
     }
   }
 
@@ -266,10 +257,6 @@ export default function BlueView() {
     const nextIndex = activeTargetFindingIndex + direction
     if (nextIndex < 0 || nextIndex >= activeTargetVulnerabilities.length) return
     setActiveTargetFindingIndex(nextIndex)
-  }
-
-  function selectMitigationFinding(vulnerabilityId: VulnerabilityId) {
-    setActiveMitigationFinding(vulnerabilityId)
   }
 
   function moveInfoPage(direction: -1 | 1) {
@@ -743,55 +730,58 @@ export default function BlueView() {
                 <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
                     <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 4 / 4 · MITIGATION EFFORT</p>
-                    <h2 className="text-base font-bold text-[#f0e8d3]">Review one finding and assign effort</h2>
+                    <h2 className="text-base font-bold text-[#f0e8d3]">Allocate effort to each threat</h2>
                   </div>
                   <div className="text-right">
                     <p className="font-mono text-[10px] font-bold text-[#f0dca8]">{mitigationEffortSpent}/{availableMitigationEffort} USED</p>
-                    <p className="font-mono text-[8px] text-[#b9a879]">FINDING {activeMitigationIndex < 0 ? 0 : activeMitigationIndex + 1}/{mitigationFindings.length}</p>
+                    <p className="font-mono text-[8px] text-[#b9a879]">{mitigationFindings.length} ATTACKS TO DEFEND</p>
                   </div>
                 </div>
-                <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-4">
-                  {mitigationFindings.map((finding) => {
-                    const findingAsset = assets.find(({ id }) => id === finding.assetId)
-                    return (
-                      <button key={finding.id} type="button" onClick={() => selectMitigationFinding(finding.id)} aria-pressed={activeMitigationVulnerability.id === finding.id} className={`min-w-0 border px-1.5 py-1.5 text-left ${activeMitigationVulnerability.id === finding.id ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
-                        <span className="block truncate font-mono text-[8px] text-[#b9a879]">{finding.id} · {finding.severity.toUpperCase()}</span>
-                        <span className="block truncate text-[10px] font-semibold">{finding.name}</span>
-                        <span className="block truncate font-mono text-[8px]">{findingAsset?.name} · {game.mitigationPoints[finding.id]} PTS</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="mt-3 flex min-h-0 flex-1 items-center justify-between gap-3 border border-[#58685f] bg-[#17231f] p-3">
-                  <div className="min-w-0">
-                    <p className="font-mono text-[9px] text-[#b9a879]">{activeMitigationVulnerability.id} · {activeMitigationVulnerability.category} · {activeMitigationVulnerability.severity.toUpperCase()} THREAT</p>
-                    <h3 className="mt-1 truncate text-sm font-bold text-[#f1ead8]">{activeMitigationVulnerability.name}</h3>
-                    <div className="mt-1 max-h-32 overflow-y-auto text-xs leading-5 text-[#b6c0b3] sm:text-sm">
-                      <p>{activeMitigationVulnerability.summary}</p>
-                      <p className="mt-2"><span className="font-bold text-[#d9c98f]">Mitigation context:</span> {activeMitigationVulnerability.mitigationContext}</p>
-                    </div>
-                    <p className="mt-1 font-mono text-[9px] text-[#d9c98f]">Attack score multiplier: ×{getThreatMultiplier(activeMitigationVulnerability.severity)}</p>
+                {mitigationFindings.length ? (
+                  <div className={`grid gap-2 ${mitigationFindings.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
+                    {mitigationFindings.map((finding) => {
+                      const findingAsset = assets.find(({ id }) => id === finding.assetId)
+                      const findingBoundary = trustBoundaries.find(({ id }) => id === finding.boundaryId)
+                      const points = game.mitigationPoints[finding.id]
+                      return (
+                        <article key={finding.id} className="min-w-0 border border-[#58685f] bg-[#17231f] p-2">
+                          <div className="flex items-start justify-between gap-2 border-b border-[#44564b] pb-2">
+                            <div className="min-w-0">
+                              <p className="font-mono text-[8px] text-[#b9a879]">{finding.id} · {finding.category} · {finding.severity.toUpperCase()}</p>
+                              <h3 className="truncate text-xs font-bold text-[#f1ead8]">{finding.name}</h3>
+                              <p className="mt-1 text-[9px] text-[#b6c0b3]">{findingAsset?.name} · {findingBoundary?.name}</p>
+                            </div>
+                            <label className="flex shrink-0 items-center gap-1 font-mono text-[9px] text-[#f0dca8]">
+                              <span className="sr-only">{finding.attackName} mitigation effort points</span>
+                              <input
+                                type="number"
+                                min="0"
+                                max={availableMitigationEffort - mitigationEffortSpent + points}
+                                step="1"
+                                value={points}
+                                onChange={(event) => setMitigationPoints(finding.id, Number(event.currentTarget.value))}
+                                aria-label={`${finding.attackName} mitigation effort points`}
+                                className="w-16 border border-[#697468] bg-[#25352d] px-2 py-1.5 text-right text-[#f2e8ca]"
+                              />
+                              PTS
+                            </label>
+                          </div>
+                          <div className="mt-2">
+                            <p className="font-mono text-[8px] tracking-wide text-[#d9c98f]">ATTACK TO PREVENT</p>
+                            <p className="mt-1 text-[10px] font-semibold leading-4 text-[#f1ead8]">{finding.attackName}</p>
+                            <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">{finding.attackDescription}</p>
+                          </div>
+                        </article>
+                      )
+                    })}
                   </div>
-                  <label className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
-                    <span className="sr-only">{activeMitigationVulnerability.name} mitigation effort points</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max={availableMitigationEffort - mitigationEffortSpent + activeMitigationEffort}
-                      step="1"
-                      value={activeMitigationEffort}
-                      onChange={(event) => setMitigationPoints(activeMitigationVulnerability.id, Number(event.currentTarget.value))}
-                      aria-label={`${activeMitigationVulnerability.name} mitigation effort points`}
-                      disabled={!game.identifiedFindings.includes(activeMitigationVulnerability.id)}
-                      className="w-20 border border-[#697468] bg-[#25352d] px-2 py-2 text-right text-[#f2e8ca] disabled:cursor-not-allowed disabled:opacity-40"
-                    />
-                    PTS
-                  </label>
-                </div>
+                ) : (
+                  <p className="border border-[#58685f] bg-[#17231f] p-3 text-xs text-[#b6c0b3]">No correctly identified threats are available to mitigate.</p>
+                )}
                 <button type="button" onClick={handleLockDefenses} disabled={!canLockDefenses} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   PASS MITIGATION ALLOCATIONS TO RED TEAM
                 </button>
-                <p className="mt-1 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Allocate exactly {availableMitigationEffort} points across the confirmed findings after hint costs. Red attacks compare effort against the specific finding; the handoff unlocks at {availableMitigationEffort}/{availableMitigationEffort}.</p>
+                <p className="mt-1 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Allocate exactly {availableMitigationEffort} points across the unique identified threats after hint costs. Each attack is compared with the effort assigned to that same threat.</p>
               </>
             )}
           </div>

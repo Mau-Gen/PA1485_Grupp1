@@ -21,7 +21,7 @@ export default function GameHelpDialog({ onClose }: GameHelpDialogProps) {
               <li>Use each component brief to place the matching system on the data-flow diagram.</li>
               <li>Draw each trust boundary in its assigned area.</li>
               <li>Review the STRIDE questions for every component and boundary. Confirm each target to reveal its findings.</li>
-              <li>Review and allocate effort to findings one at a time. Spend all available mitigation effort (200 points before hint costs) before handing over to Red.</li>
+              <li>Review each correctly identified threat and allocate effort to its attack option. Each threat appears once, even if it is associated with both a component and a boundary. Spend all available mitigation effort (200 points before hint costs) before handing over to Red.</li>
             </ol>
           </section>
 
@@ -31,7 +31,7 @@ export default function GameHelpDialog({ onClose }: GameHelpDialogProps) {
               <li>Run <code className="text-[#f0dca8]">ping</code> to discover systems, then scan every component.</li>
               <li>Review the unlocked finding briefings and select up to three attacks.</li>
               <li>Start the attack phase and divide 100 effort points across the selected simulations.</li>
-              <li>Each attack is compared with Blue’s mitigation for that finding.</li>
+              <li>Each attack is compared directly with Blue’s mitigation effort for that same finding.</li>
             </ol>
           </section>
 

@@ -15,6 +15,7 @@ export default function ResolutionView() {
   }))
   const undetectedMitigationAwards = getUndetectedMitigationAwards(game.identifiedFindings, game.mitigationPoints, attackedAssets)
   const undetectedMitigationBonus = undetectedMitigationAwards.reduce((sum, award) => sum + award.pointsAwarded, 0)
+  const mitigationFindings = vulnerabilities.filter(({ id }) => game.identifiedFindings.includes(id))
 
   return (
     <div className="h-full overflow-y-auto bg-[#17231e] p-4 text-[#f4efdf] sm:p-8">
@@ -52,19 +53,23 @@ export default function ResolutionView() {
 
         <section className="mt-5 border border-[#63796a] bg-[#202d28] p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Blue Team mitigation allocations by finding</h2>
+            <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Blue Team allocations by threat and attack</h2>
             <span className="font-mono text-xs text-[#c7b78b]">{blueEffortSpent} / {blueEffortAvailable} PTS</span>
           </div>
           <div className="mt-3 grid gap-x-8 md:grid-cols-2">
-            {vulnerabilities.filter(({ id }) => game.identifiedFindings.includes(id)).map((vulnerability) => {
-              const asset = assets.find(({ id }) => id === vulnerability.assetId)
+            {mitigationFindings.map((finding) => {
+              const asset = assets.find(({ id }) => id === finding.assetId)
+              const boundary = trustBoundaries.find(({ id }) => id === finding.boundaryId)
               return (
-                <div key={vulnerability.id} className="flex items-center justify-between gap-3 border-t border-[#44564b] py-3">
+                <div key={finding.id} className="border-t border-[#44564b] py-3">
                   <div>
-                    <p className="font-mono text-[9px] text-[#aebaae]">{vulnerability.id} · {vulnerability.severity.toUpperCase()} · {asset?.name}</p>
-                    <p className="text-sm font-semibold text-[#f0eadb]">{vulnerability.name}</p>
+                    <p className="font-mono text-[9px] text-[#aebaae]">{finding.id} · {finding.category} · {finding.severity.toUpperCase()}</p>
+                    <p className="text-sm font-semibold text-[#f0eadb]">{finding.name}</p>
+                    <p className="mt-1 text-xs text-[#b8c4b8]">{asset?.name} · {boundary?.name}</p>
+                    <p className="mt-2 font-mono text-[9px] text-[#d9c98f]">ATTACK TO PREVENT · {finding.attackName}</p>
+                    <p className="mt-1 text-xs text-[#b8c4b8]">{finding.attackDescription}</p>
                   </div>
-                  <span className="shrink-0 font-mono text-sm text-white">{game.mitigationPoints[vulnerability.id]} pts</span>
+                  <p className="mt-2 font-mono text-sm text-white">{game.mitigationPoints[finding.id]} mitigation pts</p>
                 </div>
               )
             })}
@@ -72,7 +77,7 @@ export default function ResolutionView() {
         </section>
 
         <section className="mt-5 border border-[#63796a] bg-[#202d28] p-5">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Mitigation bonus for unattacked components</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Mitigation bonus for unattacked findings</h2>
           <p className="mt-1 text-xs text-[#b8c4b8]">Blue earns 0.75 points per mitigation effort point on an identified finding when Red did not attack its component.</p>
           {undetectedMitigationAwards.length ? (
             <div className="mt-3 divide-y divide-[#44564b]">
@@ -104,7 +109,7 @@ export default function ResolutionView() {
                   <div>
                     <p className="font-mono text-[10px] text-[#aebaae]">{result.vulnerabilityId} · {asset?.name} · {boundary?.name}</p>
                     <h3 className="text-sm font-semibold text-[#f0eadb]">{vulnerability?.attackName}</h3>
-                    <p className="text-xs leading-5 text-[#b8c4b8]">Red attack effort: {result.attackPoints} pts · Blue mitigation for this finding: {result.defensePoints} pts · {boundary?.name}</p>
+                    <p className="text-xs leading-5 text-[#b8c4b8]">Red attack effort: {result.attackPoints} pts · Blue mitigation for this threat: {result.defensePoints} pts · {boundary?.name}</p>
                     <p className="text-xs leading-5 text-[#b8c4b8]">{vulnerability?.severity} threat · ×{result.multiplier} multiplier · {Math.abs(result.attackPoints - result.defensePoints)} base pts</p>
                   </div>
                   <span className={`font-mono text-xs font-bold ${result.status === 'blue' ? 'text-[#a9d19f]' : result.status === 'red' ? 'text-[#e3a99a]' : 'text-[#f0dca8]'}`}>
