@@ -108,16 +108,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
       || game.confirmedStrideTargets.includes(targetId)
       || game.phase !== 'preparation'
       || game.stage !== 'blue') return false
-    const findings = getDetectedFindings(game.strideAssessments)
-      .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
-      .flatMap(({ vulnerabilityIds }) => vulnerabilityIds)
     setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
       || current.confirmedStrideTargets.includes(targetId)
       ? current
       : (() => {
         const findings = getDetectedFindings(current.strideAssessments)
           .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
-          .map(({ id }) => id)
+          .flatMap(({ vulnerabilityIds }) => vulnerabilityIds)
         return {
           ...current,
           confirmedStrideTargets: [...current.confirmedStrideTargets, targetId],
@@ -150,6 +147,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const findingIds = getDetectedFindings(current.strideAssessments)
         .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
         .flatMap(({ vulnerabilityIds }) => vulnerabilityIds)
+      const mitigationPoints = vulnerabilities.reduce((points, { id }) => {
+        points[id] = findingIds.includes(id) ? 0 : current.mitigationPoints[id]
+        return points
+      }, emptyMitigations())
       return {
         ...current,
         strideAssessments: {
@@ -161,9 +162,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         },
         confirmedStrideTargets: current.confirmedStrideTargets.filter((id) => id !== targetId),
         identifiedFindings: current.identifiedFindings.filter((id) => !findingIds.includes(id)),
-        mitigationPoints: Object.fromEntries(
-          Object.entries(current.mitigationPoints).filter(([id]) => !findingIds.includes(id as VulnerabilityId)),
-        ),
+        mitigationPoints,
       }
     })
     return true

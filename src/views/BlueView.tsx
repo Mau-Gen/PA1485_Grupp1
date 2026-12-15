@@ -732,7 +732,7 @@ export default function BlueView() {
                     <button type="button" onClick={handleRedoSelectedStride} disabled={!activeTargetConfirmed} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] enabled:hover:bg-[#75493f] disabled:opacity-40">REDO SELECTED THREAT &amp; FINDINGS</button>
                   </div>
                 )}
-                <button type="button" onClick={advanceToEffort} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                <button type="button" onClick={advanceToEffort} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedFindingsConfirmed} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   CONTINUE TO EFFORT ALLOCATION
                 </button>
               </>
