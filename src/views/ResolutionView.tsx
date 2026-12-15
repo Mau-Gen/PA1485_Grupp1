@@ -7,6 +7,7 @@ export default function ResolutionView() {
   const blueWins = game.attackResults.filter(({ status }) => status === 'blue').length
   const redWins = game.attackResults.filter(({ status }) => status === 'red').length
   const blueEffortSpent = Object.values(game.mitigationPoints).reduce((sum, points) => sum + points, 0)
+  const blueEffortAvailable = teamEffortBudget - game.hintPenaltyPoints
   const redEffortSpent = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
 
   return (
@@ -23,7 +24,8 @@ export default function ResolutionView() {
             <h2 className="text-lg font-bold text-[#a9c7e1]">Blue Team</h2>
             <dl className="mt-4 space-y-2 text-sm text-[#d0d8ce]">
               <div className="flex justify-between gap-3"><dt>Final score</dt><dd className="font-mono text-white">{game.blueScore}</dd></div>
-              <div className="flex justify-between gap-3"><dt>Mitigation effort used</dt><dd className="font-mono text-white">{blueEffortSpent} / {teamEffortBudget}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Mitigation effort used</dt><dd className="font-mono text-white">{blueEffortSpent} / {blueEffortAvailable}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Effort spent on hints</dt><dd className="font-mono text-white">{game.hintPenaltyPoints}</dd></div>
               <div className="flex justify-between gap-3"><dt>Confirmed findings</dt><dd className="font-mono text-white">{game.identifiedFindings.length}</dd></div>
               <div className="flex justify-between gap-3"><dt>Attacks won</dt><dd className="font-mono text-[#a9d19f]">{blueWins}</dd></div>
             </dl>
@@ -44,7 +46,7 @@ export default function ResolutionView() {
         <section className="mt-5 border border-[#63796a] bg-[#202d28] p-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-bold uppercase tracking-wide text-[#e4d7b4]">Blue Team mitigation allocations</h2>
-            <span className="font-mono text-xs text-[#c7b78b]">{blueEffortSpent} / {teamEffortBudget} PTS</span>
+            <span className="font-mono text-xs text-[#c7b78b]">{blueEffortSpent} / {blueEffortAvailable} PTS</span>
           </div>
           <div className="mt-3 grid gap-x-8 md:grid-cols-2">
             {strideTargets.map((target) => (

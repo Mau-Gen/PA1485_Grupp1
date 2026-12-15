@@ -19,7 +19,9 @@ export type GameState = {
   identifiedBoundaries: BoundaryId[]
   boundaryLines: Partial<Record<BoundaryId, BoundaryLine>>
   strideAssessments: Record<string, 'threat' | 'clear'>
-  strideLocked: boolean
+  confirmedStrideTargets: StrideTargetId[]
+  revealedStrideHints: StrideTargetId[]
+  hintPenaltyPoints: number
   identifiedFindings: StrideFindingId[]
   mitigationPoints: Record<StrideTargetId, number>
   blueScore: number
@@ -32,14 +34,14 @@ export type GameState = {
 
 export type GameContextValue = {
   game: GameState
-  canConfirmStride: boolean
   canLockDefenses: boolean
+  availableMitigationEffort: number
   identifyAsset: (assetId: AssetId) => void
   identifyBoundary: (boundaryId: BoundaryId, line: BoundaryLine) => void
   assessStride: (targetId: StrideTargetId, category: StrideCategory, assessment: 'threat' | 'clear') => void
-  confirmStride: () => boolean
+  showStrideHint: (targetId: StrideTargetId) => void
+  confirmStride: (targetId: StrideTargetId) => boolean
   redoStride: () => boolean
-  confirmFinding: (findingId: StrideFindingId) => void
   setMitigationPoints: (targetId: StrideTargetId, points: number) => void
   lockDefenses: () => boolean
   discoverAssets: () => void

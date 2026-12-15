@@ -1,9 +1,13 @@
 import { useState, type ReactNode } from 'react'
-import { assets, getAccuratelyAssessedTargets, getDetectedFindings, isValidBoundaryLine, maxAttackSelections, minimumAttackEffort, strideCategories, strideTargets, teamEffortBudget, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type BoundaryLine, type StrideCategory, type StrideFindingId, type StrideTargetId, type VulnerabilityId } from './gameData'
+import { assets, getAccuratelyAssessedTargets, getDetectedFindings, getStrideHintCost, isValidBoundaryLine, maxAttackSelections, minimumAttackEffort, strideCategories, strideTargets, teamEffortBudget, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type BoundaryLine, type StrideCategory, type StrideTargetId, type VulnerabilityId } from './gameData'
 import { GameContext, type AttackResult, type GameState } from './gameContext'
 
 function emptyMitigations(): Record<StrideTargetId, number> {
   return Object.fromEntries(strideTargets.map(({ id }) => [id, 0])) as Record<StrideTargetId, number>
+}
+
+function clearStrideAssessments(): Record<string, 'threat' | 'clear'> {
+  return Object.fromEntries(strideTargets.flatMap(({ id }) => strideCategories.map(({ id: category }) => [`${id}:${category}`, 'clear']))) as Record<string, 'threat' | 'clear'>
 }
 
 function createInitialGame(): GameState {
@@ -13,8 +17,10 @@ function createInitialGame(): GameState {
     identifiedAssets: [],
     identifiedBoundaries: [],
     boundaryLines: {},
-    strideAssessments: {},
-    strideLocked: false,
+    strideAssessments: clearStrideAssessments(),
+    confirmedStrideTargets: [],
+    revealedStrideHints: [],
+    hintPenaltyPoints: 0,
     identifiedFindings: [],
     mitigationPoints: emptyMitigations(),
     blueScore: 0,
@@ -30,23 +36,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [game, setGame] = useState(createInitialGame)
   const hasCompleteDiagram = game.identifiedAssets.length === assets.length
     && game.identifiedBoundaries.length === trustBoundaries.length
+  const availableMitigationEffort = teamEffortBudget - game.hintPenaltyPoints
   const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
-  const hasCompleteStrideAssessment = strideTargets.every(({ id }) => strideCategories.every(({ id: category }) => game.strideAssessments[`${id}:${category}`]))
   const accuratelyAssessedTargets = getAccuratelyAssessedTargets(game.strideAssessments)
   const surfacedFindings = getDetectedFindings(game.strideAssessments)
   const hasConfirmedFindings = surfacedFindings.every(({ id }) => game.identifiedFindings.includes(id))
-  const canConfirmStride = hasCompleteDiagram
-    && hasCompleteStrideAssessment
-    && !game.strideLocked
-    && game.stage === 'blue'
-    && game.phase === 'preparation'
-  const canLockDefenses = game.strideLocked
+  const canLockDefenses = strideTargets.every(({ id }) => game.confirmedStrideTargets.includes(id))
     && game.identifiedAssets.length === assets.length
     && game.identifiedBoundaries.length === trustBoundaries.length
     && strideTargets.every(({ id }) => Number.isInteger(game.mitigationPoints[id])
       && (accuratelyAssessedTargets.has(id) || game.mitigationPoints[id] === 0))
     && hasConfirmedFindings
-    && mitigationEffortSpent === teamEffortBudget
+    && mitigationEffortSpent === availableMitigationEffort
     && game.stage === 'blue'
     && game.phase === 'preparation'
 
@@ -73,51 +74,77 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   function assessStride(targetId: StrideTargetId, category: StrideCategory, assessment: 'threat' | 'clear') {
     const key = `${targetId}:${category}`
-    setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue' || current.strideLocked
+    setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
+      || current.confirmedStrideTargets.includes(targetId)
       ? current
       : { ...current, strideAssessments: { ...current.strideAssessments, [key]: assessment } })
   }
 
-  function confirmStride() {
-    if (!canConfirmStride) return false
-    setGame((current) => ({ ...current, strideLocked: true }))
+  function showStrideHint(targetId: StrideTargetId) {
+    const hintCost = getStrideHintCost(targetId)
+    if (!strideTargets.some(({ id }) => id === targetId)
+      || game.phase !== 'preparation' || game.stage !== 'blue'
+      || game.confirmedStrideTargets.includes(targetId)) return
+    setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
+      || current.confirmedStrideTargets.includes(targetId)
+      || current.hintPenaltyPoints + hintCost > teamEffortBudget
+      ? current
+      : {
+        ...current,
+        hintPenaltyPoints: current.hintPenaltyPoints + hintCost,
+        revealedStrideHints: current.revealedStrideHints.includes(targetId)
+          ? current.revealedStrideHints
+          : [...current.revealedStrideHints, targetId],
+      })
+  }
+
+  function confirmStride(targetId: StrideTargetId) {
+    if (!hasCompleteDiagram
+      || !strideTargets.some(({ id }) => id === targetId)
+      || game.confirmedStrideTargets.includes(targetId)
+      || game.phase !== 'preparation'
+      || game.stage !== 'blue') return false
+    const findings = getDetectedFindings(game.strideAssessments)
+      .filter(({ targetId: findingTargetId }) => findingTargetId === targetId)
+      .map(({ id }) => id)
+    setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
+      || current.confirmedStrideTargets.includes(targetId)
+      ? current
+      : {
+        ...current,
+        confirmedStrideTargets: [...current.confirmedStrideTargets, targetId],
+        identifiedFindings: [...new Set([...current.identifiedFindings, ...findings])],
+      })
     return true
   }
 
   function redoStride() {
-    if (!game.strideLocked || game.phase !== 'preparation' || game.stage !== 'blue') return false
+    if (game.confirmedStrideTargets.length === 0 || game.phase !== 'preparation' || game.stage !== 'blue') return false
     setGame((current) => ({
       ...current,
-      strideAssessments: {},
-      strideLocked: false,
+      strideAssessments: clearStrideAssessments(),
+      confirmedStrideTargets: [],
       identifiedFindings: [],
       mitigationPoints: emptyMitigations(),
     }))
     return true
   }
 
-  function confirmFinding(findingId: StrideFindingId) {
-    setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
-      || !current.strideLocked
-      || !getDetectedFindings(current.strideAssessments).some(({ id }) => id === findingId)
-      || current.identifiedFindings.includes(findingId)
-      ? current
-      : { ...current, identifiedFindings: [...current.identifiedFindings, findingId] })
-  }
-
   function setMitigationPoints(targetId: StrideTargetId, points: number) {
     if (!strideTargets.some(({ id }) => id === targetId)
-      || !Number.isInteger(points) || points < 0 || points > teamEffortBudget
-      || !game.strideLocked || !hasConfirmedFindings
+      || !Number.isInteger(points) || points < 0 || points > availableMitigationEffort
+      || !game.confirmedStrideTargets.includes(targetId)
+      || !game.identifiedFindings.includes(targetId)
       || !accuratelyAssessedTargets.has(targetId)) return
     setGame((current) => current.phase !== 'preparation' || current.stage !== 'blue'
+      || !current.confirmedStrideTargets.includes(targetId)
       || !getAccuratelyAssessedTargets(current.strideAssessments).has(targetId)
       ? current
       : (() => {
         const spent = strideTargets.reduce((sum, { id }) => {
           return sum + (id === targetId ? points : current.mitigationPoints[id])
         }, 0)
-        return spent > teamEffortBudget
+        return spent > teamEffortBudget - current.hintPenaltyPoints
           ? current
           : { ...current, mitigationPoints: { ...current.mitigationPoints, [targetId]: points } }
       })())
@@ -201,14 +228,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
   return (
     <GameContext.Provider value={{
       game,
-      canConfirmStride,
       canLockDefenses,
+      availableMitigationEffort,
       identifyAsset,
       identifyBoundary,
       assessStride,
+      showStrideHint,
       confirmStride,
       redoStride,
-      confirmFinding,
       setMitigationPoints,
       lockDefenses,
       discoverAssets,

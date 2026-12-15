@@ -176,13 +176,23 @@ export const strideTargets: { id: StrideTargetId; name: string; kind: 'COMPONENT
   ...trustBoundaries.map(({ id, name }) => ({ id, name, kind: 'BOUNDARY' as const })),
 ]
 
+export const strideHintEffortCost = 5
+
+export function getStrideHintCost(targetId: StrideTargetId) {
+  return assets.slice(0, 2).some(({ id }) => id === targetId) ? 0 : strideHintEffortCost
+}
+
+export function getExpectedThreatCategories(targetId: StrideTargetId): StrideCategory[] {
+  return [...new Set(vulnerabilities
+    .filter(({ assetId, boundaryId }) => assetId === targetId || boundaryId === targetId)
+    .map(({ category }) => category))]
+}
+
 export function getAccuratelyAssessedTargets(assessments: Partial<Record<string, 'threat' | 'clear'>>) {
   function isAccuratelyAssessed(targetId: StrideTargetId) {
+    const expectedCategories = new Set(getExpectedThreatCategories(targetId))
     return strideCategories.every(({ id: category }) => {
-      const expected = vulnerabilities.some(({ assetId, boundaryId, category: riskCategory }) => {
-        return (assetId === targetId || boundaryId === targetId) && riskCategory === category
-      })
-      return assessments[`${targetId}:${category}`] === (expected ? 'threat' : 'clear')
+      return assessments[`${targetId}:${category}`] === (expectedCategories.has(category) ? 'threat' : 'clear')
     })
   }
 
