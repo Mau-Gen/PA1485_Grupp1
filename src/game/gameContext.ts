@@ -42,6 +42,7 @@ export type GameContextValue = {
   showStrideHint: (targetId: StrideTargetId) => void
   confirmStride: (targetId: StrideTargetId) => boolean
   redoStride: () => boolean
+  redoStrideTarget: (targetId: StrideTargetId) => boolean
   setMitigationPoints: (targetId: StrideTargetId, points: number) => void
   lockDefenses: () => boolean
   discoverAssets: () => void
