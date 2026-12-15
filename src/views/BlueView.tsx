@@ -7,10 +7,11 @@ import {
   componentNotes,
   getAccuratelyAssessedTargets,
   getDetectedFindings,
+  getExpectedThreatCategories,
+  getStrideHintCost,
   isValidBoundaryLine,
   strideCategories,
   strideTargets,
-  teamEffortBudget,
   trustBoundaries,
   vulnerabilities,
   type AssetId,
@@ -36,22 +37,18 @@ const steps: { id: BlueStep; label: string }[] = [
   { id: 'effort', label: 'Effort' },
 ]
 
-function isTargetAssessed(assessments: Record<string, 'threat' | 'clear'>, targetId: StrideTargetId) {
-  return strideCategories.every(({ id }) => Boolean(assessments[`${targetId}:${id}`]))
-}
-
 export default function BlueView() {
   const navigate = useNavigate()
   const {
     game,
-    canConfirmStride,
     canLockDefenses,
+    availableMitigationEffort,
     identifyAsset,
     identifyBoundary,
     assessStride,
+    showStrideHint,
     confirmStride,
     redoStride,
-    confirmFinding,
     setMitigationPoints,
     lockDefenses,
   } = useGame()
@@ -67,7 +64,7 @@ export default function BlueView() {
   const detectedFindings = getDetectedFindings(game.strideAssessments)
   const accuratelyAssessedTargets = getAccuratelyAssessedTargets(game.strideAssessments)
   const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
-  const assessedTargets = strideTargets.filter(({ id }) => isTargetAssessed(game.strideAssessments, id)).length
+  const confirmedTargetCount = game.confirmedStrideTargets.length
   const activeTargetDetails = strideTargets.find(({ id }) => id === activeTarget) ?? strideTargets[0]
   const activeTargetIndex = strideTargets.findIndex(({ id }) => id === activeTarget)
   const activeTargetDescription = activeTargetDetails.kind === 'COMPONENT'
@@ -83,6 +80,11 @@ export default function BlueView() {
     return Boolean(game.strideAssessments[`${activeTargetDetails.id}:${id}`])
   }).length
   const activeTargetCorrectlyAssessed = accuratelyAssessedTargets.has(activeTarget)
+  const activeTargetExpectedThreats = getExpectedThreatCategories(activeTarget)
+  const activeTargetThreatCount = activeTargetExpectedThreats.length
+  const activeTargetHintCost = getStrideHintCost(activeTarget)
+  const activeTargetConfirmed = game.confirmedStrideTargets.includes(activeTarget)
+  const activeTargetFinding = detectedFindings.find(({ targetId }) => targetId === activeTarget)
   const allDetectedFindingsConfirmed = detectedFindings.every(({ id }) => game.identifiedFindings.includes(id))
 
   function handleIdentifyAsset(assetId: AssetId) {
@@ -154,9 +156,9 @@ export default function BlueView() {
     }
   }
 
-  function confirmThreatModel() {
-    if (confirmStride()) {
-      setFeedback('THREAT MODEL LOCKED · REVIEW THE FINDINGS BELOW')
+  function confirmTargetFindings() {
+    if (confirmStride(activeTarget)) {
+      setFeedback(`${activeTargetDetails.name.toUpperCase()} FINDINGS CONFIRMED`)
     }
   }
 
@@ -191,24 +193,25 @@ export default function BlueView() {
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#18251f] text-[#f4efdf]">
       <header className="flex shrink-0 items-center justify-between border-b-4 border-[#826342] bg-[#202c25] px-3 py-2 sm:px-6">
         <div>
-          <p className="font-mono text-[9px] tracking-[0.18em] text-[#b9a879]">THREMOLIA / SUPERMARKET SECURITY REVIEW / ROOM 04</p>
-          <h1 className="mt-1 text-base font-bold text-[#f2e8ca] sm:text-xl">Blue Team · DFD workshop</h1>
+          <p className="font-mono text-[10px] tracking-[0.18em] text-[#b9a879]">THREMOLIA / SUPERMARKET SECURITY REVIEW / ROOM 04</p>
+          <h1 className="mt-1 text-lg font-bold text-[#f2e8ca] sm:text-xl">Blue Team · DFD workshop</h1>
         </div>
         <div className="flex items-center gap-3 font-mono sm:gap-5">
           <div className="text-right">
-            <p className="text-[9px] text-[#b9a879]">COMPONENTS</p>
-            <p className="text-base font-bold text-[#f2e8ca]">{game.identifiedAssets.length}<span className="text-[#9ca79a]"> / {assets.length}</span></p>
+            <p className="text-[10px] text-[#b9a879]">COMPONENTS</p>
+            <p className="text-lg font-bold text-[#f2e8ca]">{game.identifiedAssets.length}<span className="text-[#9ca79a]"> / {assets.length}</span></p>
           </div>
           <div className="border-l border-[#697468] pl-3 text-right sm:pl-5">
-            <p className="text-[9px] text-[#b9a879]">EFFORT USED</p>
-            <p className="text-base font-bold text-[#f2e8ca]">{mitigationEffortSpent}<span className="text-[#9ca79a]"> / {teamEffortBudget}</span></p>
+            <p className="text-[10px] text-[#b9a879]">EFFORT USED</p>
+            <p className="text-lg font-bold text-[#f2e8ca]">{mitigationEffortSpent}<span className="text-[#9ca79a]"> / {availableMitigationEffort}</span></p>
+            <p className="text-[8px] text-[#b9a879]">HINT COST: {game.hintPenaltyPoints}</p>
           </div>
         </div>
       </header>
 
       <main className="blue-play-main grid min-h-0 flex-1 grid-rows-[minmax(190px,0.82fr)_minmax(0,1.18fr)] gap-2 overflow-hidden bg-[radial-gradient(ellipse_at_top,#465247_0%,#25352d_54%,#17231e_100%)] p-2 sm:gap-3 sm:p-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(390px,0.9fr)] lg:grid-rows-1">
         <section className="blue-dfd flex min-h-0 min-w-0 flex-col rounded-[2rem_2rem_0.75rem_0.75rem] border-2 border-[#87968c] bg-[linear-gradient(110deg,#465d5d,#314a4c_35%,#465d5d_72%,#283e42)] p-2 shadow-[0_8px_20px_rgba(0,0,0,0.3)] sm:rounded-[3.5rem_3.5rem_1rem_1rem] sm:p-3">
-          <div className="mb-1 flex shrink-0 items-center justify-between px-2 font-mono text-[8px] tracking-[0.1em] text-[#e0d2a9] sm:text-[10px]">
+          <div className="mb-1 flex shrink-0 items-center justify-between px-2 font-mono text-[9px] tracking-[0.1em] text-[#e0d2a9] sm:text-[10px]">
             <span>SUPERMARKET DATA FLOW DIAGRAM / WORKING COPY</span>
             <span>REV 01</span>
           </div>
@@ -375,36 +378,36 @@ export default function BlueView() {
                 <section className="absolute left-1/2 top-1/2 z-40 w-[calc(100%-1rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 border-2 border-[#d6c18d] bg-[#202d28]/95 p-2 text-[#f4efdf] shadow-[0_8px_24px_rgba(0,0,0,0.55)] sm:p-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">{activeTargetDetails.kind} · {activeTargetIndex + 1} / {strideTargets.length}</p>
-                      <h2 className="mt-1 text-sm font-bold text-[#f2e8ca]">{activeTargetDetails.name}</h2>
+                      <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">{activeTargetDetails.kind} · {activeTargetIndex + 1} / {strideTargets.length}</p>
+                      <h2 className="mt-1 text-base font-bold text-[#f2e8ca]">{activeTargetDetails.name}</h2>
                     </div>
                     <button type="button" onClick={() => setInfoPageOpen(false)} aria-label="Close DFD information" className="shrink-0 border border-[#8c9a8b] px-2 py-1 text-xs text-[#d0d8ce] hover:bg-[#34483b]">×</button>
                   </div>
                   <div className="mt-2 border-t border-[#5f7065] pt-2">
-                    <p className="font-mono text-[8px] tracking-[0.1em] text-[#c7b78b]">DESCRIPTION FROM HEAD OFFICE</p>
-                    <p className="mt-1 line-clamp-5 text-[10px] leading-4 text-[#d0d8ce]">{activeTargetDescription}</p>
+                    <p className="font-mono text-[9px] tracking-[0.1em] text-[#c7b78b]">DESCRIPTION FROM HEAD OFFICE</p>
+                    <p className="mt-1 line-clamp-5 text-[11px] leading-5 text-[#d0d8ce]">{activeTargetDescription}</p>
                   </div>
                   <div className="mt-2 border-t border-[#5f7065] pt-2">
-                    <p className="font-mono text-[8px] tracking-[0.1em] text-[#c7b78b]">STRIDE THREATS MARKED</p>
+                    <p className="font-mono text-[9px] tracking-[0.1em] text-[#c7b78b]">STRIDE THREATS MARKED</p>
                     {threatenedCategories.length ? (
                       <ul className="mt-1 space-y-1">
                         {threatenedCategories.map(({ id, prompt }) => (
-                          <li key={id} className="text-[9px] leading-4 text-[#f0dca8]"><span className="font-bold">{id}</span> · {prompt}</li>
+                          <li key={id} className="text-[10px] leading-5 text-[#f0dca8]"><span className="font-bold">{id}</span> · {prompt}</li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="mt-1 text-[9px] text-[#aebaae]">No threat categories marked yet.</p>
+                      <p className="mt-1 text-[10px] text-[#aebaae]">No threat categories marked yet.</p>
                     )}
                   </div>
                   <div className="mt-2 flex justify-between gap-2 border-t border-[#5f7065] pt-2">
-                    <button type="button" onClick={() => moveInfoPage(-1)} disabled={activeTargetIndex === 0} className="border border-[#8c9a8b] px-2 py-1 font-mono text-[8px] text-[#d0d8ce] enabled:hover:bg-[#34483b] disabled:opacity-40">PREVIOUS</button>
-                    <button type="button" onClick={() => moveInfoPage(1)} disabled={activeTargetIndex === strideTargets.length - 1} className="border border-[#8c9a8b] px-2 py-1 font-mono text-[8px] text-[#d0d8ce] enabled:hover:bg-[#34483b] disabled:opacity-40">NEXT TARGET</button>
+                    <button type="button" onClick={() => moveInfoPage(-1)} disabled={activeTargetIndex === 0} className="border border-[#8c9a8b] px-2 py-1 font-mono text-[9px] text-[#d0d8ce] enabled:hover:bg-[#34483b] disabled:opacity-40">PREVIOUS</button>
+                    <button type="button" onClick={() => moveInfoPage(1)} disabled={activeTargetIndex === strideTargets.length - 1} className="border border-[#8c9a8b] px-2 py-1 font-mono text-[9px] text-[#d0d8ce] enabled:hover:bg-[#34483b] disabled:opacity-40">NEXT TARGET</button>
                   </div>
                 </section>
               )}
             </div>
           </div>
-          <div className="mt-1 flex shrink-0 items-center justify-between gap-2 px-2 font-mono text-[8px] text-[#f0dcb4] sm:text-[9px]">
+          <div className="mt-1 flex shrink-0 items-center justify-between gap-2 px-2 font-mono text-[9px] text-[#f0dcb4] sm:text-[10px]">
             <span className="truncate">{feedback}</span>
             <span className="shrink-0">{step.toUpperCase()}</span>
           </div>
@@ -416,20 +419,20 @@ export default function BlueView() {
               const isCurrent = item.id === step
               const isComplete = steps.findIndex(({ id }) => id === step) > index
               return (
-                <div key={item.id} className={`border-b-2 px-1 pb-1 text-center font-mono text-[8px] sm:text-[9px] ${isCurrent ? 'border-[#e4be55] text-[#fff1b8]' : isComplete ? 'border-[#80aa83] text-[#a9d19f]' : 'border-transparent text-[#9eaa9f]'}`}>
+                <div key={item.id} className={`min-w-0 truncate border-b-2 px-1 pb-1 text-center font-mono text-[9px] sm:text-[10px] ${isCurrent ? 'border-[#e4be55] text-[#fff1b8]' : isComplete ? 'border-[#80aa83] text-[#a9d19f]' : 'border-transparent text-[#9eaa9f]'}`}>
                   <span className="mr-1">{isComplete ? '✓' : `0${index + 1}`}</span>{item.label}
                 </div>
               )
             })}
           </nav>
 
-          <div className="mt-2 flex min-h-0 flex-1 flex-col">
+          <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
             {step === 'components' && (
               <>
                 <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 1 / 4 · DFD COMPONENTS</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select a brief, then place its component</h2>
+                    <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 1 / 4 · DFD COMPONENTS</p>
+                    <h2 className="text-base font-bold text-[#f0e8d3]">Select a brief, then place its component</h2>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{game.identifiedAssets.length}/{assets.length}</span>
                 </div>
@@ -450,16 +453,16 @@ export default function BlueView() {
                         aria-pressed={isActive}
                         className={`min-h-0 border p-2 text-left ${isIdentified ? 'border-[#95aa89] bg-[#d9e0c8] text-[#303329]' : isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329] ring-2 ring-[#e4be55]/40' : 'border-[#58685f] bg-[#17231f] hover:border-[#c9bd8d]'}`}
                       >
-                        <span className="flex items-center justify-between gap-1 font-mono text-[8px] font-bold text-[#b9a879]">
+                        <span className="flex items-center justify-between gap-1 font-mono text-[9px] font-bold text-[#b9a879]">
                           <span>{note.subject}</span><span>{isIdentified ? 'PLACED' : 'BRIEF'}</span>
                         </span>
-                        <span className={`blue-brief-description mt-1 block text-[9px] leading-4 ${isIdentified || isActive ? '' : 'text-[#d0d8ce]'}`}>{note.note}</span>
-                        {isIdentified && <span className="mt-1 block truncate font-mono text-[8px] font-bold uppercase text-[#3d6947]">{asset?.name} placed</span>}
+                        <span className={`blue-brief-description mt-1 block text-[10px] leading-5 ${isIdentified || isActive ? '' : 'text-[#d0d8ce]'}`}>{note.note}</span>
+                        {isIdentified && <span className="mt-1 block truncate font-mono text-[9px] font-bold uppercase text-[#3d6947]">{asset?.name} placed</span>}
                       </button>
                     )
                   })}
                 </div>
-                <button type="button" onClick={advanceToBoundaries} disabled={game.identifiedAssets.length !== assets.length} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                <button type="button" onClick={advanceToBoundaries} disabled={game.identifiedAssets.length !== assets.length} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   CONTINUE TO TRUST BOUNDARIES
                 </button>
               </>
@@ -469,12 +472,12 @@ export default function BlueView() {
               <>
                 <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 2 / 4 · TRUST BOUNDARIES</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select a brief, then draw inside its assigned box</h2>
+                    <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 2 / 4 · TRUST BOUNDARIES</p>
+                    <h2 className="text-base font-bold text-[#f0e8d3]">Select a brief, then draw inside its assigned box</h2>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{game.identifiedBoundaries.length}/{trustBoundaries.length}</span>
                 </div>
-                <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Draw a line at least 30 units long with both ends inside one box. Each boundary is only accepted in its assigned draw zone.</p>
+                <p className="mb-2 shrink-0 text-[10px] leading-5 text-[#b6c0b3]">Draw a line at least 30 units long with both ends inside one box. Each boundary is only accepted in its assigned draw zone.</p>
                 <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
                   {trustBoundaries.map((boundary) => {
                     const isDrawn = game.identifiedBoundaries.includes(boundary.id)
@@ -491,14 +494,14 @@ export default function BlueView() {
                         aria-pressed={isActive}
                         className={`min-h-0 border p-2 text-left ${isDrawn ? 'border-[#95aa89] bg-[#d9e0c8] text-[#303329]' : isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329] ring-2 ring-[#e4be55]/40' : 'border-[#58685f] bg-[#17231f] hover:border-[#c9bd8d]'}`}
                       >
-                        <span className={`block truncate font-mono text-[8px] font-bold ${isDrawn || isActive ? 'text-[#766745]' : 'text-[#b9a879]'}`}>{boundary.name}</span>
-                        <span className={`blue-brief-description mt-1 block text-[9px] leading-4 ${isDrawn || isActive ? '' : 'text-[#d0d8ce]'}`}>{boundary.detail}</span>
-                        {isDrawn && <span className="mt-1 block font-mono text-[8px] font-bold uppercase text-[#3d6947]">Boundary drawn</span>}
+                        <span className={`block truncate font-mono text-[9px] font-bold ${isDrawn || isActive ? 'text-[#766745]' : 'text-[#b9a879]'}`}>{boundary.name}</span>
+                        <span className={`blue-brief-description mt-1 block text-[10px] leading-5 ${isDrawn || isActive ? '' : 'text-[#d0d8ce]'}`}>{boundary.detail}</span>
+                        {isDrawn && <span className="mt-1 block font-mono text-[9px] font-bold uppercase text-[#3d6947]">Boundary drawn</span>}
                       </button>
                     )
                   })}
                 </div>
-                <button type="button" onClick={advanceToThreatModel} disabled={game.identifiedBoundaries.length !== trustBoundaries.length} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                <button type="button" onClick={advanceToThreatModel} disabled={game.identifiedBoundaries.length !== trustBoundaries.length} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   CONTINUE TO THREAT MODELLING
                 </button>
               </>
@@ -508,88 +511,86 @@ export default function BlueView() {
               <>
                 <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 3 / 4 · {game.strideLocked ? 'FINDING REVIEW' : 'STRIDE THREAT MODEL'}</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">{game.strideLocked ? 'Review surfaced findings' : 'Click a DFD node or boundary line to assess it'}</h2>
+                    <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 3 / 4 · STRIDE THREAT MODEL</p>
+                    <h2 className="text-base font-bold text-[#f0e8d3]">Assess and confirm each target separately</h2>
                   </div>
-                  <span className="shrink-0 font-mono text-[9px] text-[#c7b78b]">{game.strideLocked ? `${game.identifiedFindings.length}/${detectedFindings.length} CONFIRMED` : `${assessedTargets}/${strideTargets.length} DONE`}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{confirmedTargetCount}/{strideTargets.length} TARGETS CONFIRMED</span>
                 </div>
-                {!game.strideLocked ? (
+                <p className="mb-2 shrink-0 text-[10px] leading-4 text-[#b6c0b3]">Clear is selected by default. Review the threat count for each target, then confirm its findings separately.</p>
+                <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-4">
+                  {strideTargets.map((target) => {
+                    const isActive = activeTarget === target.id
+                    const isConfirmed = game.confirmedStrideTargets.includes(target.id)
+                    return (
+                      <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={isActive} className={`min-w-0 border p-2 text-left ${isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : isConfirmed ? 'border-[#66866b] bg-[#253b2d] text-[#c5e0bb]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
+                        <span className="block truncate font-mono text-[8px] text-[#b9a879]">{target.kind}</span>
+                        <span className="block truncate text-[10px] font-semibold">{isConfirmed ? '✓ ' : ''}{target.name}</span>
+                        <span className="block truncate font-mono text-[8px]">CORRECT THREATS: {getExpectedThreatCategories(target.id).length}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="mt-1 flex shrink-0 items-center justify-between gap-2 border-b border-[#5f7065] pb-1">
+                  <h3 className="min-w-0 flex-1 truncate text-sm font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-[9px] text-[#b9a879]">{activeTargetReviewed}/{strideCategories.length} REVIEWED · {activeTargetThreatCount} CORRECT</span>
+                    {!activeTargetConfirmed && activeTargetLocated && (
+                      <button type="button" onClick={() => showStrideHint(activeTarget)} disabled={activeTargetHintCost > availableMitigationEffort} className="shrink-0 border border-[#c7b78b] px-2 py-1 font-mono text-[9px] text-[#e4d7b4] enabled:hover:bg-[#34483b] disabled:opacity-40">
+                        HINT{activeTargetHintCost === 0 ? ' · FREE' : ` · ${activeTargetHintCost} PTS`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {game.revealedStrideHints.includes(activeTarget) && (
+                  <p className="mt-1 shrink-0 border border-[#8d805e] bg-[#2b3428] px-2 py-1 text-[10px] leading-4 text-[#f0dca8]">
+                    HINT · Correct STRIDE threats: {activeTargetExpectedThreats.length ? activeTargetExpectedThreats.join(', ') : 'none'}
+                  </p>
+                )}
+                {!activeTargetLocated ? (
+                  <p className="py-3 text-xs text-[#b6c0b3]">Place this target on the DFD before assessing it.</p>
+                ) : activeTargetConfirmed ? (
+                  activeTargetFinding ? (
+                    <article className="blue-finding-card mt-2 flex min-h-0 flex-1 flex-col justify-between border border-[#66866b] bg-[#17231f] p-3">
+                      <div>
+                        <p className="font-mono text-[9px] text-[#b9a879]">{activeTargetDetails.kind} · {activeTargetDetails.name}</p>
+                        <h3 className="mt-1 text-[11px] font-bold leading-4 text-[#f1ead8]">Threats identified: {activeTargetFinding.categories.join(', ')}</h3>
+                        <p className="blue-finding-context mt-1 line-clamp-2 text-[10px] leading-4 text-[#c4cec4]">{vulnerabilities.filter(({ id }) => activeTargetFinding.vulnerabilityIds.includes(id)).map(({ name }) => name).join(' · ')}</p>
+                      </div>
+                      <span className="mt-1 font-mono text-[10px] font-bold text-[#a9d19f]">FINDINGS CONFIRMED FOR THIS TARGET</span>
+                    </article>
+                  ) : (
+                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No findings surfaced for this target. Recheck its STRIDE answers; only an accurate assessment reveals findings and allows mitigation.</p>
+                  )
+                ) : (
                   <>
-                    <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      {strideTargets.map((target) => {
-                        const isActive = activeTarget === target.id
-                        const isAssessed = isTargetAssessed(game.strideAssessments, target.id)
+                    <div className="blue-stride-categories mt-1 grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-y-auto xl:grid-cols-2">
+                      {strideCategories.map((category) => {
+                        const assessment = game.strideAssessments[`${activeTargetDetails.id}:${category.id}`]
                         return (
-                          <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={isActive} className={`truncate border px-1.5 py-1.5 text-left ${isActive ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : isAssessed ? 'border-[#66866b] bg-[#253b2d] text-[#c5e0bb]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
-                            <span className="block truncate font-mono text-[7px] text-[#b9a879]">{target.kind}</span>
-                            <span className="block truncate text-[9px] font-semibold">{isAssessed ? '✓ ' : ''}{target.name}</span>
-                          </button>
+                          <article key={category.id} className="blue-stride-card flex min-w-0 items-center justify-between gap-2 border border-[#58685f] bg-[#17231f] p-2">
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[10px] font-bold text-[#e7e1d2]">{category.id}</span>
+                              <span className="blue-stride-prompt block truncate text-[9px] leading-4 text-[#aebaae]">{category.prompt}</span>
+                            </span>
+                            <span className="flex shrink-0 gap-1">
+                              <button type="button" onClick={() => assessStride(activeTargetDetails.id, category.id, 'threat')} aria-label={`${category.id}: Threat`} aria-pressed={assessment === 'threat'} className={`shrink-0 whitespace-nowrap border px-2 py-1.5 font-mono text-[9px] ${assessment === 'threat' ? 'border-[#e3a99a] bg-[#633d35] text-[#ffe0d7]' : 'border-[#58685f] text-[#c4cec4] hover:border-[#e3a99a]'}`}>THREAT</button>
+                              <button type="button" onClick={() => assessStride(activeTargetDetails.id, category.id, 'clear')} aria-label={`${category.id}: No threat`} aria-pressed={assessment === 'clear'} className={`shrink-0 whitespace-nowrap border px-2 py-1.5 font-mono text-[9px] ${assessment === 'clear' ? 'border-[#a9c997] bg-[#34483b] text-[#e0f0d8]' : 'border-[#58685f] text-[#c4cec4] hover:border-[#a9c997]'}`}>CLEAR</button>
+                            </span>
+                          </article>
                         )
                       })}
                     </div>
-                    <div className="mt-1 flex shrink-0 items-center justify-between border-b border-[#5f7065] pb-1">
-                      <h3 className="truncate text-xs font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
-                      <span className="shrink-0 font-mono text-[8px] text-[#b9a879]">{activeTargetReviewed}/{strideCategories.length} REVIEWED</span>
-                    </div>
-                    {!activeTargetLocated ? (
-                      <p className="py-3 text-xs text-[#b6c0b3]">Place this target on the DFD before assessing it.</p>
-                    ) : (
-                      <div className="blue-stride-categories mt-1 grid min-h-0 flex-1 grid-cols-2 gap-1.5">
-                        {strideCategories.map((category) => {
-                          const assessment = game.strideAssessments[`${activeTargetDetails.id}:${category.id}`]
-                          return (
-                            <article key={category.id} className="blue-stride-card flex min-w-0 items-center justify-between gap-1 border border-[#58685f] bg-[#17231f] p-1.5">
-                              <span className="min-w-0">
-                                <span className="block truncate text-[9px] font-bold text-[#e7e1d2]">{category.id}</span>
-                                <span className="blue-stride-prompt block truncate text-[7px] leading-3 text-[#aebaae]">{category.prompt}</span>
-                              </span>
-                              <span className="flex shrink-0 gap-1">
-                                <button type="button" onClick={() => assessStride(activeTargetDetails.id, category.id, 'threat')} disabled={game.strideLocked} aria-label={`${category.id}: Threat`} aria-pressed={assessment === 'threat'} className={`border px-1.5 py-1 font-mono text-[7px] disabled:opacity-40 ${assessment === 'threat' ? 'border-[#e3a99a] bg-[#633d35] text-[#ffe0d7]' : 'border-[#58685f] text-[#c4cec4] enabled:hover:border-[#e3a99a]'}`}>THREAT</button>
-                                <button type="button" onClick={() => assessStride(activeTargetDetails.id, category.id, 'clear')} disabled={game.strideLocked} aria-label={`${category.id}: No threat`} aria-pressed={assessment === 'clear'} className={`border px-1.5 py-1 font-mono text-[7px] disabled:opacity-40 ${assessment === 'clear' ? 'border-[#a9c997] bg-[#34483b] text-[#e0f0d8]' : 'border-[#58685f] text-[#c4cec4] enabled:hover:border-[#a9c997]'}`}>CLEAR</button>
-                              </span>
-                            </article>
-                          )
-                        })}
-                      </div>
-                    )}
-                    <button type="button" onClick={confirmThreatModel} disabled={!canConfirmStride} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
-                      CONFIRM ALL THREAT MODELS
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <p className="mb-2 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Each correctly modelled component or trust boundary reveals its own STRIDE findings independently.</p>
-                    {detectedFindings.length === 0 ? (
-                      <p className="flex-1 py-3 text-xs leading-5 text-[#b6c0b3]">No findings surfaced. Recheck the STRIDE answers; marking every category as a threat does not match the expected assessment. {accuratelyAssessedTargets.size === 0 ? 'No targets are eligible for mitigation yet; redo the threat model to correct the assessments.' : 'Only targets with all six STRIDE answers correct can receive mitigation.'}</p>
-                    ) : (
-                      <div className="blue-finding-list grid min-h-0 flex-1 grid-cols-2 gap-1.5">
-                        {detectedFindings.map((finding) => {
-                          const relatedRisks = vulnerabilities.filter(({ id }) => finding.vulnerabilityIds.includes(id))
-                          const target = strideTargets.find(({ id }) => id === finding.targetId)
-                          const confirmed = game.identifiedFindings.includes(finding.id)
-                          return (
-                            <article key={finding.id} className="blue-finding-card flex min-h-0 flex-col justify-between border border-[#58685f] bg-[#17231f] p-2">
-                              <div>
-                                <p className="font-mono text-[7px] text-[#b9a879]">{target?.kind} · {target?.name}</p>
-                                <h3 className="mt-1 text-[9px] font-bold leading-4 text-[#f1ead8]">Threats identified: {finding.categories.join(', ')}</h3>
-                                <p className="blue-finding-context mt-1 line-clamp-2 text-[8px] leading-3 text-[#c4cec4]">{relatedRisks.map(({ name }) => name).join(' · ')}</p>
-                              </div>
-                              {confirmed ? (
-                                <span className="mt-1 font-mono text-[8px] font-bold text-[#a9d19f]">FINDING CONFIRMED</span>
-                              ) : (
-                                <button type="button" onClick={() => confirmFinding(finding.id)} className="mt-1 self-start border border-[#a9c0a9] px-2 py-1 font-mono text-[8px] text-[#d8e6d1] hover:bg-[#3b5747]">CONFIRM FINDING</button>
-                              )}
-                            </article>
-                          )
-                        })}
-                      </div>
-                    )}
-                    <button type="button" onClick={handleRedoStride} className="mt-2 shrink-0 self-start border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[9px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO THREATS &amp; FINDINGS</button>
-                    <button type="button" onClick={() => setStep('effort')} disabled={!allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
-                      CONTINUE TO EFFORT ALLOCATION
+                    <button type="button" onClick={confirmTargetFindings} disabled={activeTargetReviewed !== strideCategories.length} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                      CONFIRM {activeTargetDetails.name.toUpperCase()} FINDINGS
                     </button>
                   </>
                 )}
+                {confirmedTargetCount > 0 && (
+                  <button type="button" onClick={handleRedoStride} className="mt-2 shrink-0 self-start border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO ALL THREATS &amp; FINDINGS</button>
+                )}
+                <button type="button" onClick={() => setStep('effort')} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                  CONTINUE TO EFFORT ALLOCATION
+                </button>
               </>
             )}
 
@@ -597,32 +598,32 @@ export default function BlueView() {
               <>
                 <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[8px] tracking-[0.14em] text-[#c7b78b]">STEP 4 / 4 · MITIGATION EFFORT</p>
-                    <h2 className="text-sm font-bold text-[#f0e8d3]">Select targets and assign effort points</h2>
+                    <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 4 / 4 · MITIGATION EFFORT</p>
+                    <h2 className="text-base font-bold text-[#f0e8d3]">Select targets and assign effort points</h2>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] font-bold text-[#f0dca8]">{mitigationEffortSpent}/{teamEffortBudget} USED</span>
+                  <span className="shrink-0 font-mono text-[10px] font-bold text-[#f0dca8]">{mitigationEffortSpent}/{availableMitigationEffort} USED</span>
                 </div>
-                <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
+                <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-4">
                   {strideTargets.map((target) => (
                     <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={activeTarget === target.id} className={`truncate border px-1.5 py-1.5 text-left ${activeTarget === target.id ? 'border-[#e4be55] bg-[#fff1b8] text-[#303329]' : 'border-[#58685f] bg-[#17231f] text-[#d0d8ce] hover:border-[#c9bd8d]'}`}>
-                      <span className="block truncate font-mono text-[7px] text-[#b9a879]">{target.kind}</span>
-                      <span className="block truncate text-[9px] font-semibold">{target.name}</span>
-                      <span className={`block truncate font-mono text-[7px] ${accuratelyAssessedTargets.has(target.id) ? 'text-[#a9d19f]' : 'text-[#d9a394]'}`}>{accuratelyAssessedTargets.has(target.id) ? 'STRIDE VERIFIED' : 'NOT VERIFIED · NO MITIGATION'}</span>
+                      <span className="block truncate font-mono text-[8px] text-[#b9a879]">{target.kind}</span>
+                      <span className="block truncate text-[10px] font-semibold">{target.name}</span>
+                      <span className={`block truncate font-mono text-[8px] ${accuratelyAssessedTargets.has(target.id) ? 'text-[#a9d19f]' : 'text-[#d9a394]'}`}>{accuratelyAssessedTargets.has(target.id) ? 'STRIDE VERIFIED' : 'NOT VERIFIED · NO MITIGATION'}</span>
                     </button>
                   ))}
                 </div>
                 <div className="mt-3 flex min-h-0 flex-1 items-center justify-between gap-3 border border-[#58685f] bg-[#17231f] p-3">
                   <div className="min-w-0">
-                    <p className="font-mono text-[8px] text-[#b9a879]">{activeTargetDetails.kind} MITIGATION</p>
+                    <p className="font-mono text-[9px] text-[#b9a879]">{activeTargetDetails.kind} MITIGATION</p>
                     <h3 className="mt-1 truncate text-sm font-bold text-[#f1ead8]">{activeTargetDetails.name}</h3>
-                    <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">{activeTargetCorrectlyAssessed ? 'Choose how many of your 100 effort points to spend defending this target.' : 'This target has an incorrect STRIDE assessment. Redo the threat model to correct it before assigning mitigation effort.'}</p>
+                    <p className="mt-1 text-[10px] leading-5 text-[#b6c0b3]">{activeTargetCorrectlyAssessed ? `Choose how many of your ${availableMitigationEffort} available effort points to spend defending this target.` : 'This target has an incorrect STRIDE assessment. Redo the threat model to correct it before assigning mitigation effort.'}</p>
                   </div>
                   <label className="flex shrink-0 items-center gap-2 font-mono text-xs text-[#f0dca8]">
                     <span className="sr-only">{activeTargetDetails.name} mitigation effort points</span>
                     <input
                       type="number"
                       min="0"
-                      max={teamEffortBudget - mitigationEffortSpent + game.mitigationPoints[activeTarget]}
+                      max={availableMitigationEffort - mitigationEffortSpent + game.mitigationPoints[activeTarget]}
                       step="1"
                       value={game.mitigationPoints[activeTarget]}
                       onChange={(event) => setMitigationPoints(activeTarget, Number(event.currentTarget.value))}
@@ -633,10 +634,10 @@ export default function BlueView() {
                     PTS
                   </label>
                 </div>
-                <button type="button" onClick={handleLockDefenses} disabled={!canLockDefenses} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                <button type="button" onClick={handleLockDefenses} disabled={!canLockDefenses} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   PASS MITIGATION ALLOCATIONS TO RED TEAM
                 </button>
-                <p className="mt-1 shrink-0 text-[8px] leading-3 text-[#b6c0b3]">Allocate exactly {teamEffortBudget} points total. Select a target above or click it on the DFD; the handoff unlocks at {teamEffortBudget}/{teamEffortBudget}.</p>
+                <p className="mt-1 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Allocate exactly {availableMitigationEffort} points total after hint costs. Select a target above or click it on the DFD; the handoff unlocks at {availableMitigationEffort}/{availableMitigationEffort}.</p>
               </>
             )}
           </div>

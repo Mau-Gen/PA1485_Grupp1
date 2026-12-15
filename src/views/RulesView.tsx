@@ -15,8 +15,8 @@ export default function RulesView() {
             <ul className="list-disc pl-5 space-y-1">
               <li>Read the Northstar Market company brief and place its checkout, cold-chain, stock, and loyalty components in the DFD.</li>
               <li>Draw the trust boundaries at the customer, payment provider, sensor network, and head-office connections.</li>
-              <li>Assess all six STRIDE categories for every component and trust boundary, then confirm to reveal the risks. You may redo the STRIDE table once if risks are missed.</li>
-              <li>Assign exactly 100 mitigation effort points across the components and boundaries before passing to Red. A finding uses its component and boundary effort together.</li>
+              <li>Assess all six STRIDE categories for every component and trust boundary. Clear is selected by default; confirm each target separately to reveal its findings. You may redo the STRIDE table once if risks are missed.</li>
+              <li>Hints are free for the first two components (checkout and cold-chain). Each hint activation for another component or a trust boundary costs 5 mitigation effort points. Assign the remaining effort across the components and boundaries before passing to Red. A finding uses its component and boundary effort together.</li>
             </ul>
           </section>
 
