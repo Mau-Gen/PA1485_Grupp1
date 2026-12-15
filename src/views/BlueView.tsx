@@ -40,6 +40,31 @@ const steps: { id: BlueStep; label: string }[] = [
   { id: 'effort', label: 'Effort' },
 ]
 
+const tutorialPreferenceKey = 'thremolia-tutorial-disabled'
+
+const tutorialContent: Record<BlueStep, { title: string; whatToDo: string; goodToKnow: string }> = {
+  components: {
+    title: 'Map the components',
+    whatToDo: 'Select a component brief, then click its matching area on the DFD.',
+    goodToKnow: 'Every component must be placed before you can continue.',
+  },
+  boundaries: {
+    title: 'Draw the trust boundaries',
+    whatToDo: 'Select a boundary brief, then draw a line inside its assigned box.',
+    goodToKnow: 'Both ends must be inside the box and the line must be at least 30 units long.',
+  },
+  stride: {
+    title: 'Assess threats and findings',
+    whatToDo: 'Select each component or boundary, review all six STRIDE categories, then confirm its findings.',
+    goodToKnow: 'Clear is selected by default. An accurate assessment reveals findings and allows mitigation.',
+  },
+  effort: {
+    title: 'Allocate mitigation effort',
+    whatToDo: 'Select a verified target and assign effort points to defend it.',
+    goodToKnow: 'Only accurately assessed targets can receive mitigation. Spend the available effort before locking defenses.',
+  },
+}
+
 export default function BlueView() {
   const navigate = useNavigate()
   const {
@@ -52,6 +77,7 @@ export default function BlueView() {
     showStrideHint,
     confirmStride,
     redoStride,
+    redoStrideTarget,
     setMitigationPoints,
     lockDefenses,
   } = useGame()
@@ -64,6 +90,10 @@ export default function BlueView() {
   const [activeTargetFindingIndex, setActiveTargetFindingIndex] = useState(0)
   const [activeMitigationFinding, setActiveMitigationFinding] = useState<VulnerabilityId>(vulnerabilities[0].id)
   const [infoPageOpen, setInfoPageOpen] = useState(false)
+  const [tutorialDisabled, setTutorialDisabled] = useState(() => {
+    return localStorage.getItem(tutorialPreferenceKey) === 'true'
+  })
+  const [tutorialStep, setTutorialStep] = useState<BlueStep | null>(null)
   const [feedback, setFeedback] = useState('SELECT A COMPONENT BRIEF, THEN CLICK ITS DFD AREA')
 
   const detectedFindings = getDetectedFindings(game.strideAssessments)
@@ -103,6 +133,17 @@ export default function BlueView() {
   const activeMitigationVulnerability = vulnerabilities.find(({ id }) => id === activeMitigationFinding) ?? vulnerabilities[0]
   const activeMitigationIndex = mitigationFindings.findIndex(({ id }) => id === activeMitigationVulnerability.id)
   const activeMitigationEffort = game.mitigationPoints[activeMitigationVulnerability.id]
+  const activeTutorial = tutorialStep ? tutorialContent[tutorialStep] : null
+
+  function showTutorial(stepId: BlueStep) {
+    if (!tutorialDisabled) setTutorialStep(stepId)
+  }
+
+  function disableTutorial() {
+    localStorage.setItem(tutorialPreferenceKey, 'true')
+    setTutorialDisabled(true)
+    setTutorialStep(null)
+  }
 
   function handleIdentifyAsset(assetId: AssetId) {
     const asset = assets.find(({ id }) => id === assetId)
@@ -161,6 +202,7 @@ export default function BlueView() {
   function advanceToBoundaries() {
     if (game.identifiedAssets.length === assets.length) {
       setStep('boundaries')
+      showTutorial('boundaries')
       setFeedback('SELECT A TRUST BOUNDARY BRIEF, THEN DRAW INSIDE A BOX')
     }
   }
@@ -168,6 +210,7 @@ export default function BlueView() {
   function advanceToThreatModel() {
     if (game.identifiedBoundaries.length === trustBoundaries.length) {
       setStep('stride')
+      showTutorial('stride')
       setInfoPageOpen(true)
       setFeedback('SELECT ONE COMPONENT OR BOUNDARY TO ASSESS')
     }
@@ -187,6 +230,17 @@ export default function BlueView() {
       setActiveTargetFindingIndex(0)
       setInfoPageOpen(true)
       setFeedback('ASSESS EACH COMPONENT AND BOUNDARY AGAIN')
+    }
+  }
+
+  function advanceToEffort() {
+    setStep('effort')
+    showTutorial('effort')
+  }
+
+  function handleRedoSelectedStride() {
+    if (redoStrideTarget(activeTarget)) {
+      setFeedback(`${activeTargetDetails.name.toUpperCase()} THREAT MODEL RESET`)
     }
   }
 
@@ -227,6 +281,31 @@ export default function BlueView() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#18251f] text-[#f4efdf]">
+      {activeTutorial && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#101713]/75 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="tutorial-title" className="w-full max-w-md border-2 border-[#d6c18d] bg-[#202d28] p-4 text-[#f4efdf] shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">TUTORIAL · {tutorialStep?.toUpperCase()}</p>
+                <h2 id="tutorial-title" className="mt-1 text-lg font-bold text-[#f2e8ca]">{activeTutorial.title}</h2>
+              </div>
+              <button type="button" onClick={() => setTutorialStep(null)} aria-label="Close tutorial" className="shrink-0 border border-[#8c9a8b] px-2 py-1 text-xs text-[#d0d8ce] hover:bg-[#34483b]">×</button>
+            </div>
+            <div className="mt-3 border-t border-[#5f7065] pt-3">
+              <p className="font-mono text-[9px] tracking-[0.1em] text-[#c7b78b]">WHAT TO DO</p>
+              <p className="mt-1 text-sm leading-5 text-[#d0d8ce]">{activeTutorial.whatToDo}</p>
+            </div>
+            <div className="mt-3 border-t border-[#5f7065] pt-3">
+              <p className="font-mono text-[9px] tracking-[0.1em] text-[#c7b78b]">GOOD TO KNOW</p>
+              <p className="mt-1 text-sm leading-5 text-[#f0dca8]">{activeTutorial.goodToKnow}</p>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-between gap-2">
+              <button type="button" onClick={disableTutorial} className="border border-[#e3a99a] px-3 py-2 text-[10px] font-bold text-[#ffe0d7] hover:bg-[#633d35]">DISABLE FUTURE TUTORIALS</button>
+              <button type="button" onClick={() => setTutorialStep(null)} className="border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[10px] font-bold text-[#1e2b23] hover:bg-[#f0dfad]">CONTINUE</button>
+            </div>
+          </section>
+        </div>
+      )}
       <header className="flex shrink-0 items-center justify-between border-b-4 border-[#826342] bg-[#202c25] px-3 py-2 sm:px-6">
         <div>
           <p className="font-mono text-[10px] tracking-[0.18em] text-[#b9a879]">THREMOLIA / SUPERMARKET SECURITY REVIEW / ROOM 04</p>
@@ -618,8 +697,10 @@ export default function BlueView() {
                         </>
                       )}
                     </article>
+                  ) : activeTargetVulnerabilities.length > 0 ? (
+                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No findings surfaced for this target. Recheck its STRIDE answers; only an accurate assessment reveals findings and allows mitigation.</p>
                   ) : (
-                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">{accuratelyAssessedTargets.has(activeTarget) ? 'ASSESSMENT CORRECT · No known threat is associated with this target.' : 'ASSESSMENT INCORRECT · One or more selected answers do not match this target. Review the STRIDE categories and redo the assessment.'}</p>
+                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No findings are modeled for this target. Its STRIDE assessment is confirmed without additional findings.</p>
                   )
                 ) : (
                   <>
@@ -646,9 +727,12 @@ export default function BlueView() {
                   </>
                 )}
                 {confirmedTargetCount > 0 && (
-                  <button type="button" onClick={handleRedoStride} className="mt-2 shrink-0 self-start border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO ALL THREATS &amp; FINDINGS</button>
+                  <div className="mt-2 flex shrink-0 flex-wrap gap-2">
+                    <button type="button" onClick={handleRedoStride} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO ALL THREATS &amp; FINDINGS</button>
+                    <button type="button" onClick={handleRedoSelectedStride} disabled={!activeTargetConfirmed} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] enabled:hover:bg-[#75493f] disabled:opacity-40">REDO SELECTED THREAT &amp; FINDINGS</button>
+                  </div>
                 )}
-                <button type="button" onClick={() => setStep('effort')} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                <button type="button" onClick={advanceToEffort} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedFindingsConfirmed || accuratelyAssessedTargets.size === 0} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   CONTINUE TO EFFORT ALLOCATION
                 </button>
               </>

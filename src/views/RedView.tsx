@@ -4,9 +4,14 @@ import { assets, maxAttackSelections, minimumAttackEffort, redEffortBudget, vuln
 
 type DesktopWindow = 'terminal' | VulnerabilityId
 
+const redTutorialPreferenceKey = 'thremolia-red-tutorial-disabled'
+
 export default function RedView() {
   const [activeWindow, setActiveWindow] = useState<DesktopWindow | null>('terminal')
   const [command, setCommand] = useState('')
+  const [tutorialOpen, setTutorialOpen] = useState(() => {
+    return localStorage.getItem(redTutorialPreferenceKey) !== 'true'
+  })
   const [lines, setLines] = useState([
     'THREMOLIA RED TEAM WORKSTATION  v1.4',
     'Isolated training environment. No external systems are contacted.',
@@ -142,12 +147,42 @@ export default function RedView() {
     setCommand('')
   }
 
+  function disableTutorial() {
+    localStorage.setItem(redTutorialPreferenceKey, 'true')
+    setTutorialOpen(false)
+  }
+
   const currentBriefing = vulnerabilities.find(({ id }) => id === activeWindow)
   const currentAsset = currentBriefing && assets.find(({ id }) => id === currentBriefing.assetId)
   const activeTitle = activeWindow === 'terminal' ? 'REDTEAM.EXE - Command Terminal' : currentBriefing?.file
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#087e78] font-mono text-sm text-white selection:bg-[#f5d547] selection:text-[#171717]">
+      {tutorialOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#003d3a]/80 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="red-tutorial-title" className="w-full max-w-md border-2 border-[#f4f4f4] bg-[#c6c6c6] p-4 text-[#171717] shadow-[6px_6px_0_#003f3c]">
+            <div className="flex items-start justify-between gap-3 border-b-2 border-[#555] pb-3">
+              <div>
+                <p className="text-[9px] font-bold tracking-[0.12em] text-[#a72929]">RED TEAM · QUICK TUTORIAL</p>
+                <h2 id="red-tutorial-title" className="mt-1 text-lg font-black text-[#101e55]">Run the isolated attack exercise</h2>
+              </div>
+              <button type="button" onClick={() => setTutorialOpen(false)} aria-label="Close tutorial" className="flex h-6 w-7 shrink-0 items-center justify-center border-2 border-t-white border-l-white border-b-[#555] border-r-[#555] bg-[#c6c6c6] text-sm font-black hover:bg-[#e7e7e7]">×</button>
+            </div>
+            <div className="mt-3 border-b border-[#777] pb-3">
+              <p className="text-[9px] font-bold tracking-[0.1em] text-[#101e55]">WHAT TO DO</p>
+              <p className="mt-1 text-xs leading-5">Use the terminal to discover assets, scan them for findings, inspect the results, and add attack options to your plan.</p>
+            </div>
+            <div className="mt-3">
+              <p className="text-[9px] font-bold tracking-[0.1em] text-[#101e55]">GOOD TO KNOW</p>
+              <p className="mt-1 text-xs leading-5">This is a local simulation. You can select up to three attack options and must spend the available effort across them before the round ends.</p>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-between gap-2">
+              <button type="button" onClick={disableTutorial} className="border-2 border-t-white border-l-white border-b-[#555] border-r-[#555] bg-[#c6c6c6] px-3 py-2 text-[10px] font-bold hover:bg-[#dedede]">DISABLE FUTURE TUTORIALS</button>
+              <button type="button" onClick={() => setTutorialOpen(false)} className="border-2 border-t-white border-l-white border-b-[#555] border-r-[#555] bg-[#101e55] px-3 py-2 text-[10px] font-bold text-white hover:bg-[#22398f]">CONTINUE</button>
+            </div>
+          </section>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col bg-[linear-gradient(135deg,rgba(255,255,255,0.035)_25%,transparent_25%,transparent_50%,rgba(0,0,0,0.035)_50%,rgba(0,0,0,0.035)_75%,transparent_75%)] bg-size-[12px_12px]">
         <header className="flex items-center justify-between border-b-2 border-[#9af2d1] bg-[#075f5b] px-4 py-2 shadow-[0_2px_0_#004b47]">
           <div>
