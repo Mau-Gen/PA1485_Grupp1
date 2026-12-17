@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { assets, blueEffortBudget, getAccuratelyAssessedTargets, getDetectedVulnerabilities, getMitigationTargets, getStrideHintCost, getThreatMultiplier, isValidBoundaryLine, maxAttackSelections, minimumAttackEffort, redEffortBudget, strideCategories, strideRedoEffortCost, strideTargets, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type BoundaryLine, type StrideCategory, type StrideTargetId, type VulnerabilityId } from './gameData'
+import { assets, blueEffortBudget, getAccuratelyAssessedTargets, getDetectedVulnerabilities, getMitigationTargets, getStrideHintCost, getThreatMultiplier, getUnattackedMitigationBonus, isValidBoundaryLine, maxAttackSelections, minimumAttackEffort, redEffortBudget, strideCategories, strideRedoEffortCost, strideTargets, trustBoundaries, vulnerabilities, type AssetId, type BoundaryId, type BoundaryLine, type StrideCategory, type StrideTargetId, type VulnerabilityId } from './gameData'
 import { GameContext, type AttackResult, type GameState } from './gameContext'
 
 function emptyMitigations(): Record<StrideTargetId, number> {
@@ -283,11 +283,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setGame((current) => {
       const attackResults = [...current.attackResults, result]
       const isRoundComplete = attackResults.length === current.selectedAttacks.length
+      const unattackedMitigationBonus = isRoundComplete
+        ? getUnattackedMitigationBonus(attackResults.map(({ vulnerabilityId }) => vulnerabilityId), current.mitigationPoints)
+        : 0
       return {
         ...current,
         attackResults,
         blueScore: current.blueScore
-          + (result.status === 'blue' ? result.pointsAwarded : 0),
+          + (result.status === 'blue' ? result.pointsAwarded : 0)
+          + unattackedMitigationBonus,
         redScore: result.status === 'red' ? current.redScore + result.pointsAwarded : current.redScore,
         phase: isRoundComplete ? 'complete' : current.phase,
       }

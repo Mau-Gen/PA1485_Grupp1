@@ -38,7 +38,7 @@ export default function GameHelpDialog({ onClose }: GameHelpDialogProps) {
           <section className="border border-[#58685f] bg-[#17231f] p-4 sm:col-span-2">
             <h3 className="text-base font-bold text-[#f0dca8]">Scoring, hints &amp; terms</h3>
             <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-5 text-[#d0d8ce]">
-              <li>The winning team scores the effort difference adjusted by a hidden severity multiplier. A tie awards no points.</li>
+              <li>The winning team scores the effort difference adjusted by a hidden severity multiplier. A tie awards no points. After all attacks, Blue also earns 0.5× the mitigation effort on targets Red did not attack.</li>
               <li>Each target’s STRIDE hint is available once. The first two hints are free on any targets; each subsequent hint costs 5 mitigation effort points.</li>
               <li>A component is a system or service in the diagram. A trust boundary marks where data crosses between systems or levels of trust.</li>
             </ul>
