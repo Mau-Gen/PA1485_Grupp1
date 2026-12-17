@@ -25,7 +25,7 @@ export default function RulesView() {
             <ul className="list-disc pl-5 space-y-1">
               <li>Discovers supermarket systems and scans every component before starting the attack phase.</li>
               <li>Selects up to three attack simulations and spends exactly 100 effort points across them. Each attack costs at least 1 point, reserving 1 for every later attack; the final attack spends the remainder.</li>
-              <li>The team with more points on that comparison wins, with the effort difference adjusted by a hidden severity multiplier. Equal values award no points. Each attack uses only the mitigation allocation assigned to its component or boundary.</li>
+              <li>The team with more points on that comparison wins, with the effort difference adjusted by a hidden severity multiplier. Equal values award no points. After all attacks, Blue also earns a 0.5× bonus on mitigation effort assigned to targets Red did not attack. Each attack uses only the mitigation allocation assigned to its component or boundary.</li>
             </ul>
           </section>
         </div>

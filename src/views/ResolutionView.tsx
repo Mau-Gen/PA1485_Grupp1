@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useGame } from '../game/useGame'
-import { assets, blueEffortBudget, getDetectedVulnerabilities, getMitigationTargets, redEffortBudget, strideTargets, trustBoundaries, vulnerabilities } from '../game/gameData'
+import { assets, blueEffortBudget, getDetectedVulnerabilities, getMitigationTargets, getUnattackedMitigationBonus, redEffortBudget, strideTargets, trustBoundaries, vulnerabilities } from '../game/gameData'
 
 export default function ResolutionView() {
   const { game } = useGame()
@@ -11,6 +11,10 @@ export default function ResolutionView() {
   const redEffortSpent = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
   const detectedVulnerabilities = getDetectedVulnerabilities(game.strideAssessments)
   const mitigationTargets = getMitigationTargets(game.confirmedStrideTargets, game.strideAssessments)
+  const unattackedMitigationBonus = getUnattackedMitigationBonus(
+    game.attackResults.map(({ vulnerabilityId }) => vulnerabilityId),
+    game.mitigationPoints,
+  )
 
   return (
     <div className="h-full overflow-y-auto bg-[#17231e] p-4 text-[#f4efdf] sm:p-8">
@@ -18,7 +22,7 @@ export default function ResolutionView() {
         <header className="mb-6 border-b border-[#65766a] pb-4">
           <p className="font-mono text-[10px] tracking-[0.18em] text-[#c7b78b]">THREMOLIA / ROUND REPORT</p>
           <h1 className="mt-2 text-2xl font-bold text-[#f2e8ca] sm:text-3xl">Exercise results</h1>
-          <p className="mt-2 text-sm text-[#c0c9bd]">Each winning attack earns the effort difference multiplied by the threat severity. Ties earn no points.</p>
+          <p className="mt-2 text-sm text-[#c0c9bd]">Each winning attack earns the effort difference multiplied by the threat severity. After all attacks, Blue also earns a 0.5× bonus on mitigation effort assigned to targets Red did not attack.</p>
         </header>
 
         <section className="grid gap-4 sm:grid-cols-2">
@@ -29,6 +33,7 @@ export default function ResolutionView() {
               <div className="flex justify-between gap-3"><dt>Mitigation effort used</dt><dd className="font-mono text-white">{blueEffortSpent} / {blueEffortAvailable}</dd></div>
               <div className="flex justify-between gap-3"><dt>Effort spent on hints</dt><dd className="font-mono text-white">{game.hintPenaltyPoints}</dd></div>
               <div className="flex justify-between gap-3"><dt>Effort spent on redos</dt><dd className="font-mono text-white">{game.redoPenaltyPoints}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Unattacked mitigation bonus</dt><dd className="font-mono text-white">{unattackedMitigationBonus}</dd></div>
               <div className="flex justify-between gap-3"><dt>Vulnerabilities identified</dt><dd className="font-mono text-white">{game.identifiedVulnerabilities.length}</dd></div>
               <div className="flex justify-between gap-3"><dt>Attacks won</dt><dd className="font-mono text-[#a9d19f]">{blueWins}</dd></div>
             </dl>

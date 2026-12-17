@@ -176,6 +176,19 @@ export function getThreatMultiplier(severity: ThreatSeverity) {
   }
 }
 
+export function getUnattackedMitigationBonus(
+  attackedVulnerabilityIds: readonly VulnerabilityId[],
+  mitigationPoints: Readonly<Record<StrideTargetId, number>>,
+) {
+  const attackedTargets = new Set<StrideTargetId>(vulnerabilities
+    .filter(({ id }) => attackedVulnerabilityIds.includes(id))
+    .map(({ mitigationTargetId }) => mitigationTargetId))
+  const unattackedEffort = strideTargets.reduce((sum, { id }) => {
+    return sum + (attackedTargets.has(id) ? 0 : mitigationPoints[id])
+  }, 0)
+  return unattackedEffort * unattackedMitigationMultiplier
+}
+
 export type StrideVulnerabilities = {
   id: StrideTargetId
   targetId: StrideTargetId
@@ -187,6 +200,7 @@ export const minimumAttackEffort = 1
 export const maxAttackSelections = 3
 export const blueEffortBudget = 200
 export const redEffortBudget = 100
+export const unattackedMitigationMultiplier = 0.5
 
 export const componentNotes: { assetId: AssetId; subject: string; note: string; description: string }[] = [
   { assetId: 'checkout', subject: 'STORE OPERATIONS', note: 'At staffed and self-service lanes, the register scans items, applies discounts, takes payment, and issues refunds. Card authorization is handled by an outside payment provider.', description: 'At staffed and self-service lanes, the register scans items, applies discounts, takes payment, and issues refunds. Card authorization is handled by an outside payment provider. Consider who can change prices or issue refunds and whether approvals can be traced.' },
