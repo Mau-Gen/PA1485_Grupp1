@@ -23,8 +23,9 @@ export type GameState = {
   confirmedStrideTargets: StrideTargetId[]
   revealedStrideHints: StrideTargetId[]
   hintPenaltyPoints: number
-  identifiedFindings: VulnerabilityId[]
-  mitigationPoints: Record<VulnerabilityId, number>
+  redoPenaltyPoints: number
+  identifiedVulnerabilities: VulnerabilityId[]
+  mitigationPoints: Record<StrideTargetId, number>
   blueScore: number
   redScore: number
   discoveredAssets: AssetId[]
@@ -44,7 +45,7 @@ export type GameContextValue = {
   confirmStride: (targetId: StrideTargetId) => boolean
   redoStride: () => boolean
   redoStrideTarget: (targetId: StrideTargetId) => boolean
-  setMitigationPoints: (vulnerabilityId: VulnerabilityId, points: number) => void
+  setMitigationPoints: (targetId: StrideTargetId, points: number) => void
   lockDefenses: () => boolean
   discoverAssets: () => void
   discoverVulnerabilities: (assetId: AssetId) => VulnerabilityId[]

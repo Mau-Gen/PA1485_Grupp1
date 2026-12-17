@@ -6,13 +6,15 @@ import {
   boundaryDrawingZones,
   componentNotes,
   getAccuratelyAssessedTargets,
-  getDetectedFindings,
+  getDetectedVulnerabilities,
   getExpectedThreatCategories,
+  getExpectedVulnerabilityCount,
+  getMitigationTargets,
   getStrideHint,
   getStrideHintCost,
-  getThreatMultiplier,
   isValidBoundaryLine,
   strideCategories,
+  strideRedoEffortCost,
   strideTargets,
   trustBoundaries,
   vulnerabilities,
@@ -35,7 +37,7 @@ const diagramAreas: Record<AssetId, { left: string; top: string; width: string; 
 const steps: { id: BlueStep; label: string }[] = [
   { id: 'components', label: 'Components' },
   { id: 'boundaries', label: 'Boundaries' },
-  { id: 'stride', label: 'Threats & findings' },
+  { id: 'stride', label: 'Vulnerabilities' },
   { id: 'effort', label: 'Effort' },
 ]
 
@@ -53,14 +55,14 @@ const tutorialContent: Record<BlueStep, { title: string; whatToDo: string; goodT
     goodToKnow: 'Both ends must be inside the box and the line must be at least 30 units long.',
   },
   stride: {
-    title: 'Assess threats and findings',
-    whatToDo: 'Select each component or boundary, review all six STRIDE categories, then confirm its findings.',
-    goodToKnow: 'Clear is selected by default. An accurate assessment reveals findings and allows mitigation.',
+    title: 'Assess vulnerabilities',
+    whatToDo: 'Select each component or boundary, review all six STRIDE categories, then confirm its vulnerabilities.',
+    goodToKnow: 'Clear is selected by default. A correct assessment reveals vulnerabilities and makes that target eligible for mitigation.',
   },
   effort: {
     title: 'Allocate mitigation effort',
-    whatToDo: 'Assign mitigation effort to each correctly identified threat that Red can attack.',
-    goodToKnow: 'Each threat has its own allocation, compared directly with Red’s effort on that same attack.',
+    whatToDo: 'Assign mitigation effort once to each component or boundary with correctly identified vulnerabilities.',
+    goodToKnow: 'Each attack compares against the single component or boundary assigned to that vulnerability.',
   },
 }
 
@@ -94,10 +96,14 @@ export default function BlueView() {
   const [tutorialStep, setTutorialStep] = useState<BlueStep | null>(null)
   const [feedback, setFeedback] = useState('SELECT A COMPONENT BRIEF, THEN CLICK ITS DFD AREA')
 
-  const detectedFindings = getDetectedFindings(game.strideAssessments)
+  const detectedVulnerabilities = getDetectedVulnerabilities(game.strideAssessments)
   const accuratelyAssessedTargets = getAccuratelyAssessedTargets(game.strideAssessments)
-  const mitigationEffortSpent = vulnerabilities.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
+  const mitigationTargets = getMitigationTargets(game.confirmedStrideTargets, game.strideAssessments)
+  const mitigationTargetDetails = strideTargets.filter(({ id }) => mitigationTargets.includes(id))
+  const mitigationEffortSpent = strideTargets.reduce((sum, { id }) => sum + game.mitigationPoints[id], 0)
   const confirmedTargetCount = game.confirmedStrideTargets.length
+  const failedConfirmedTargetCount = game.confirmedStrideTargets.filter((targetId) => !accuratelyAssessedTargets.has(targetId)).length
+  const redoAllEffortCost = failedConfirmedTargetCount * strideRedoEffortCost
   const activeTargetDetails = strideTargets.find(({ id }) => id === activeTarget) ?? strideTargets[0]
   const activeTargetIndex = strideTargets.findIndex(({ id }) => id === activeTarget)
   const activeTargetDescription = activeTargetDetails.kind === 'COMPONENT'
@@ -114,20 +120,19 @@ export default function BlueView() {
   }).length
   const activeTargetExpectedThreats = getExpectedThreatCategories(activeTarget)
   const activeTargetThreatCount = activeTargetExpectedThreats.length
-  const activeTargetHintCost = getStrideHintCost(activeTarget)
+  const activeTargetHintCost = getStrideHintCost(game.revealedStrideHints.length)
   const activeTargetConfirmed = game.confirmedStrideTargets.includes(activeTarget)
-  const activeTargetFinding = detectedFindings.find(({ targetId }) => targetId === activeTarget)
-  const activeTargetVulnerabilities = activeTargetFinding
-    ? vulnerabilities.filter(({ id }) => activeTargetFinding.vulnerabilityIds.includes(id))
+  const activeTargetVulnerabilitySet = detectedVulnerabilities.find(({ targetId }) => targetId === activeTarget)
+  const activeTargetVulnerabilities = activeTargetVulnerabilitySet
+    ? vulnerabilities.filter(({ id }) => activeTargetVulnerabilitySet.vulnerabilityIds.includes(id))
     : []
   const activeTargetVulnerability = activeTargetVulnerabilities[activeTargetFindingIndex]
   const activeTargetVulnerabilityAsset = activeTargetVulnerability
     ? assets.find(({ id }) => id === activeTargetVulnerability.assetId)
     : undefined
-  const allDetectedFindingsConfirmed = detectedFindings.every(({ vulnerabilityIds }) => {
-    return vulnerabilityIds.every((id) => game.identifiedFindings.includes(id))
+  const allDetectedVulnerabilitiesConfirmed = detectedVulnerabilities.every(({ vulnerabilityIds }) => {
+    return vulnerabilityIds.every((id) => game.identifiedVulnerabilities.includes(id))
   })
-  const mitigationFindings = vulnerabilities.filter(({ id }) => game.identifiedFindings.includes(id))
   const activeTutorial = tutorialStep ? tutorialContent[tutorialStep] : null
 
   function showTutorial(stepId: BlueStep) {
@@ -211,7 +216,7 @@ export default function BlueView() {
     }
   }
 
-  function confirmTargetFindings() {
+  function confirmTargetVulnerabilities() {
     if (confirmStride(activeTarget)) {
       const result = accuratelyAssessedTargets.has(activeTarget) ? 'ASSESSMENT CORRECT' : 'ASSESSMENT INCORRECT'
       setFeedback(`${activeTargetDetails.name.toUpperCase()} · ${result}`)
@@ -224,7 +229,7 @@ export default function BlueView() {
       setActiveTarget(strideTargets[0].id)
       setActiveTargetFindingIndex(0)
       setInfoPageOpen(true)
-      setFeedback('ASSESS EACH COMPONENT AND BOUNDARY AGAIN')
+      setFeedback(`FAILED ASSESSMENTS RESET · ${redoAllEffortCost} EFFORT POINTS SPENT`)
     }
   }
 
@@ -235,7 +240,7 @@ export default function BlueView() {
 
   function handleRedoSelectedStride() {
     if (redoStrideTarget(activeTarget)) {
-      setFeedback(`${activeTargetDetails.name.toUpperCase()} THREAT MODEL RESET`)
+      setFeedback(`${activeTargetDetails.name.toUpperCase()} ASSESSMENT RESET · ${strideRedoEffortCost} EFFORT POINTS SPENT`)
     }
   }
 
@@ -306,7 +311,7 @@ export default function BlueView() {
           <div className="border-l border-[#697468] pl-3 text-right sm:pl-5">
             <p className="text-[10px] text-[#b9a879]">EFFORT USED</p>
             <p className="text-lg font-bold text-[#f2e8ca]">{mitigationEffortSpent}<span className="text-[#9ca79a]"> / {availableMitigationEffort}</span></p>
-            <p className="text-[8px] text-[#b9a879]">HINT COST: {game.hintPenaltyPoints}</p>
+            <p className="text-[8px] text-[#b9a879]">HINTS: {game.hintPenaltyPoints} · REDOS: {game.redoPenaltyPoints}</p>
           </div>
         </div>
       </header>
@@ -382,8 +387,8 @@ export default function BlueView() {
                 <path d="M180 300 H260" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
                 <path d="M430 300 H465 V375 H500" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
                 <path d="M680 375 H760" fill="none" stroke="#586b60" strokeWidth="3" markerEnd="url(#blue-dfd-arrow)" />
+                <path d="M430 260 L770 145" fill="none" stroke="#586b60" strokeWidth="2" strokeDasharray="7 6" markerEnd="url(#blue-dfd-arrow)" />
                 <path d="M345 245 V215 H520 V180" fill="none" stroke="#7d8174" strokeWidth="2" strokeDasharray="7 6" markerEnd="url(#blue-dfd-arrow)" />
-                <path d="M430 260 L770 145" fill="none" stroke="#586b60" strokeWidth="2" markerEnd="url(#blue-dfd-arrow)" />
                 <path d="M320 125 H430" fill="none" stroke="#586b60" strokeWidth="2" markerEnd="url(#blue-dfd-arrow)" />
                 <text x="220" y="235" textAnchor="middle" textLength="145" lengthAdjust="spacingAndGlyphs" fill="#59695e" fontSize="13" fontFamily="monospace">Scanned items · totals</text>
                 <text x="520" y="60" textAnchor="middle" textLength="180" lengthAdjust="spacingAndGlyphs" fill="#59695e" fontSize="13" fontFamily="monospace">Temperature readings · alerts</text>
@@ -613,12 +618,12 @@ export default function BlueView() {
               <>
                 <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
                   <div>
-                    <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 3 / 4 · STRIDE THREAT MODEL</p>
+                    <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 3 / 4 · VULNERABILITY ASSESSMENT</p>
                     <h2 className="text-base font-bold text-[#f0e8d3]">Assess and confirm each target separately</h2>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-[#c7b78b]">{confirmedTargetCount}/{strideTargets.length} TARGETS CONFIRMED</span>
                 </div>
-                <p className="mb-2 shrink-0 text-xs leading-5 text-[#b6c0b3] sm:text-sm">Clear is selected by default. Review each target’s STRIDE categories and confirm its findings separately.</p>
+                <p className="mb-2 shrink-0 text-xs leading-5 text-[#b6c0b3] sm:text-sm">Clear is selected by default. Review each target’s STRIDE categories and confirm its vulnerabilities separately.</p>
                 <div className="blue-target-choices grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-4">
                   {strideTargets.map((target) => {
                     const isActive = activeTarget === target.id
@@ -635,7 +640,7 @@ export default function BlueView() {
                       <button key={target.id} type="button" onClick={() => selectTarget(target.id)} aria-pressed={isActive} className={`min-w-0 border p-2 text-left ${targetStatusClass}`}>
                         <span className="block truncate font-mono text-[8px] text-[#b9a879]">{target.kind}</span>
                         <span className="block truncate text-[10px] font-semibold">{isConfirmed ? '✓ ' : ''}{target.name}</span>
-                        <span className="block truncate font-mono text-[9px]">{isConfirmed ? accuratelyAssessedTargets.has(target.id) ? 'ASSESSMENT CORRECT' : 'ASSESSMENT INCORRECT' : `ASSOCIATED THREATS: ${getExpectedThreatCategories(target.id).length}`}</span>
+                        <span className="block truncate font-mono text-[9px]">{isConfirmed ? accuratelyAssessedTargets.has(target.id) ? 'ASSESSMENT CORRECT' : 'ASSESSMENT INCORRECT' : `ASSOCIATED VULNERABILITIES: ${getExpectedVulnerabilityCount(target.id)}`}</span>
                         <span className={`block truncate font-mono text-[8px] ${hintUsed ? 'font-bold text-[#f0dca8]' : ''}`}>{hintUsed ? 'HINT USED' : 'HINT NOT USED'}</span>
                       </button>
                     )
@@ -660,7 +665,7 @@ export default function BlueView() {
                 {!activeTargetLocated ? (
                   <p className="py-3 text-xs text-[#b6c0b3]">Place this target on the DFD before assessing it.</p>
                 ) : activeTargetConfirmed ? (
-                  activeTargetFinding ? (
+                  activeTargetVulnerabilitySet ? (
                     <article className="blue-finding-card mt-2 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto border border-[#66866b] bg-[#17231f] p-3">
                       {activeTargetVulnerability && (
                         <>
@@ -670,24 +675,23 @@ export default function BlueView() {
                                 <p className="font-mono text-[9px] text-[#b9a879]">{activeTargetVulnerability.id} · {activeTargetDetails.name}</p>
                                 <h3 className="mt-1 text-xs font-bold leading-5 text-[#f1ead8] sm:text-sm">{activeTargetVulnerability.name}</h3>
                               </div>
-                              <span className="shrink-0 border border-[#b78070] px-1.5 py-1 font-mono text-[9px] text-[#f0b7a7]">{activeTargetVulnerability.severity.toUpperCase()} · ×{getThreatMultiplier(activeTargetVulnerability.severity)}</span>
                             </div>
                             <p className="mt-2 text-[10px] font-bold text-[#d9c98f]">{activeTargetVulnerability.category} · {activeTargetVulnerabilityAsset?.name}</p>
                             <p className="blue-finding-context mt-1 text-xs leading-5 text-[#c4cec4] sm:text-sm">{activeTargetVulnerability.summary}</p>
-                            <p className="mt-2 text-[10px] leading-4 text-[#a9d19f]">ASSESSMENT CORRECT · FINDING {activeTargetFindingIndex + 1} OF {activeTargetVulnerabilities.length}</p>
+                            <p className="mt-2 text-[10px] leading-4 text-[#a9d19f]">ASSESSMENT CORRECT · VULNERABILITY {activeTargetFindingIndex + 1} OF {activeTargetVulnerabilities.length}</p>
                           </div>
                           <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#526559] pt-2">
-                            <button type="button" onClick={() => moveTargetFinding(-1)} disabled={activeTargetFindingIndex === 0} className="border border-[#697468] px-2 py-1 font-mono text-[9px] enabled:hover:bg-[#34483b] disabled:opacity-40">PREVIOUS FINDING</button>
+                            <button type="button" onClick={() => moveTargetFinding(-1)} disabled={activeTargetFindingIndex === 0} className="border border-[#697468] px-2 py-1 font-mono text-[9px] enabled:hover:bg-[#34483b] disabled:opacity-40">PREVIOUS VULNERABILITY</button>
                             <span className="font-mono text-[9px] text-[#b9a879]">{activeTargetFindingIndex + 1}/{activeTargetVulnerabilities.length}</span>
-                            <button type="button" onClick={() => moveTargetFinding(1)} disabled={activeTargetFindingIndex >= activeTargetVulnerabilities.length - 1} className="border border-[#697468] px-2 py-1 font-mono text-[9px] enabled:hover:bg-[#34483b] disabled:opacity-40">NEXT FINDING</button>
+                            <button type="button" onClick={() => moveTargetFinding(1)} disabled={activeTargetFindingIndex >= activeTargetVulnerabilities.length - 1} className="border border-[#697468] px-2 py-1 font-mono text-[9px] enabled:hover:bg-[#34483b] disabled:opacity-40">NEXT VULNERABILITY</button>
                           </div>
                         </>
                       )}
                     </article>
                   ) : activeTargetVulnerabilities.length > 0 ? (
-                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No findings surfaced for this target. Recheck its STRIDE answers; only an accurate assessment reveals findings and allows mitigation.</p>
+                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No vulnerabilities surfaced for this target. Recheck its STRIDE answers; only a correct assessment makes this target eligible for mitigation.</p>
                   ) : (
-                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No findings are modeled for this target. Its STRIDE assessment is confirmed without additional findings.</p>
+                    <p className="mt-2 min-h-0 flex-1 py-3 text-sm leading-5 text-[#b6c0b3]">No vulnerabilities are modeled for this target. Its STRIDE assessment is confirmed without additional vulnerabilities.</p>
                   )
                 ) : (
                   <>
@@ -708,18 +712,20 @@ export default function BlueView() {
                         )
                       })}
                     </div>
-                    <button type="button" onClick={confirmTargetFindings} disabled={activeTargetReviewed !== strideCategories.length} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
-                      CONFIRM {activeTargetDetails.name.toUpperCase()} FINDINGS
+                    <button type="button" onClick={confirmTargetVulnerabilities} disabled={activeTargetReviewed !== strideCategories.length} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                      CONFIRM {activeTargetDetails.name.toUpperCase()} VULNERABILITIES
                     </button>
                   </>
                 )}
                 {confirmedTargetCount > 0 && (
                   <div className="mt-2 flex shrink-0 flex-wrap gap-2">
-                    <button type="button" onClick={handleRedoStride} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] hover:bg-[#75493f]">REDO ALL THREATS &amp; FINDINGS</button>
-                    <button type="button" onClick={handleRedoSelectedStride} disabled={!activeTargetConfirmed} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] enabled:hover:bg-[#75493f] disabled:opacity-40">REDO SELECTED THREAT &amp; FINDINGS</button>
+                    {failedConfirmedTargetCount > 0 && (
+                      <button type="button" onClick={handleRedoStride} disabled={availableMitigationEffort < redoAllEffortCost} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] enabled:hover:bg-[#75493f] disabled:opacity-40">REDO FAILED FINDINGS · {redoAllEffortCost} EFFORT</button>
+                    )}
+                    <button type="button" onClick={handleRedoSelectedStride} disabled={!activeTargetConfirmed || availableMitigationEffort < strideRedoEffortCost} className="border border-[#e3a99a] bg-[#633d35] px-2 py-1.5 text-[10px] font-bold text-[#ffe0d7] enabled:hover:bg-[#75493f] disabled:opacity-40">REDO SELECTED · {strideRedoEffortCost} EFFORT</button>
                   </div>
                 )}
-                <button type="button" onClick={advanceToEffort} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedFindingsConfirmed} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
+                <button type="button" onClick={advanceToEffort} disabled={confirmedTargetCount !== strideTargets.length || !allDetectedVulnerabilitiesConfirmed} className="mt-2 w-full shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold leading-4 text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   CONTINUE TO EFFORT ALLOCATION
                 </button>
               </>
@@ -730,58 +736,64 @@ export default function BlueView() {
                 <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
                   <div>
                     <p className="font-mono text-[9px] tracking-[0.14em] text-[#c7b78b]">STEP 4 / 4 · MITIGATION EFFORT</p>
-                    <h2 className="text-base font-bold text-[#f0e8d3]">Allocate effort to each threat</h2>
+                    <h2 className="text-base font-bold text-[#f0e8d3]">Allocate effort to each target</h2>
                   </div>
                   <div className="text-right">
                     <p className="font-mono text-[10px] font-bold text-[#f0dca8]">{mitigationEffortSpent}/{availableMitigationEffort} USED</p>
-                    <p className="font-mono text-[8px] text-[#b9a879]">{mitigationFindings.length} ATTACKS TO DEFEND</p>
+                    <p className="font-mono text-[8px] text-[#b9a879]">{mitigationTargetDetails.length} MITIGATION TARGETS</p>
                   </div>
                 </div>
-                {mitigationFindings.length ? (
-                  <div className={`grid gap-2 ${mitigationFindings.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
-                    {mitigationFindings.map((finding) => {
-                      const findingAsset = assets.find(({ id }) => id === finding.assetId)
-                      const findingBoundary = trustBoundaries.find(({ id }) => id === finding.boundaryId)
-                      const points = game.mitigationPoints[finding.id]
+                {mitigationTargetDetails.length ? (
+                  <div className={`grid gap-2 ${mitigationTargetDetails.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
+                    {mitigationTargetDetails.map((target) => {
+                      const targetVulnerabilityIds = detectedVulnerabilities
+                        .find(({ targetId }) => targetId === target.id)?.vulnerabilityIds ?? []
+                      const targetVulnerabilities = vulnerabilities.filter(({ id }) => targetVulnerabilityIds.includes(id))
+                      const points = game.mitigationPoints[target.id]
                       return (
-                        <article key={finding.id} className="min-w-0 border border-[#58685f] bg-[#17231f] p-2">
+                        <article key={target.id} className="min-w-0 border border-[#58685f] bg-[#17231f] p-2">
                           <div className="flex items-start justify-between gap-2 border-b border-[#44564b] pb-2">
                             <div className="min-w-0">
-                              <p className="font-mono text-[8px] text-[#b9a879]">{finding.id} · {finding.category} · {finding.severity.toUpperCase()}</p>
-                              <h3 className="truncate text-xs font-bold text-[#f1ead8]">{finding.name}</h3>
-                              <p className="mt-1 text-[9px] text-[#b6c0b3]">{findingAsset?.name} · {findingBoundary?.name}</p>
+                              <p className="font-mono text-[8px] text-[#b9a879]">{target.kind} MITIGATION</p>
+                              <h3 className="truncate text-xs font-bold text-[#f1ead8]">{target.name}</h3>
                             </div>
                             <label className="flex shrink-0 items-center gap-1 font-mono text-[9px] text-[#f0dca8]">
-                              <span className="sr-only">{finding.attackName} mitigation effort points</span>
+                              <span className="sr-only">{target.name} mitigation effort points</span>
                               <input
                                 type="number"
                                 min="0"
                                 max={availableMitigationEffort - mitigationEffortSpent + points}
                                 step="1"
                                 value={points}
-                                onChange={(event) => setMitigationPoints(finding.id, Number(event.currentTarget.value))}
-                                aria-label={`${finding.attackName} mitigation effort points`}
+                                onChange={(event) => setMitigationPoints(target.id, Number(event.currentTarget.value))}
+                                aria-label={`${target.name} mitigation effort points`}
                                 className="w-16 border border-[#697468] bg-[#25352d] px-2 py-1.5 text-right text-[#f2e8ca]"
                               />
                               PTS
                             </label>
                           </div>
                           <div className="mt-2">
-                            <p className="font-mono text-[8px] tracking-wide text-[#d9c98f]">ATTACK TO PREVENT</p>
-                            <p className="mt-1 text-[10px] font-semibold leading-4 text-[#f1ead8]">{finding.attackName}</p>
-                            <p className="mt-1 text-[9px] leading-4 text-[#b6c0b3]">{finding.attackDescription}</p>
+                            <p className="font-mono text-[8px] tracking-wide text-[#d9c98f]">CORRECTLY IDENTIFIED VULNERABILITIES</p>
+                            <ul className="mt-1 space-y-1">
+                              {targetVulnerabilities.map((vulnerability) => (
+                                <li key={vulnerability.id} className="text-[9px] leading-4 text-[#b6c0b3]">
+                                  <span className="font-semibold text-[#f1ead8]">{vulnerability.name}</span>
+                                  {' · '}{vulnerability.category}
+                                </li>
+                              ))}
+                            </ul>
                           </div>
                         </article>
                       )
                     })}
                   </div>
                 ) : (
-                  <p className="border border-[#58685f] bg-[#17231f] p-3 text-xs text-[#b6c0b3]">No correctly identified threats are available to mitigate.</p>
+                  <p className="border border-[#58685f] bg-[#17231f] p-3 text-xs text-[#b6c0b3]">No components or boundaries with correctly identified vulnerabilities are available to mitigate.</p>
                 )}
                 <button type="button" onClick={handleLockDefenses} disabled={!canLockDefenses} className="mt-2 shrink-0 border border-[#f0dca8] bg-[#d6c18d] px-3 py-2 text-[11px] font-bold text-[#1e2b23] enabled:hover:bg-[#f0dfad] disabled:opacity-40">
                   PASS MITIGATION ALLOCATIONS TO RED TEAM
                 </button>
-                <p className="mt-1 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Allocate exactly {availableMitigationEffort} points across the unique identified threats after hint costs. Each attack is compared with the effort assigned to that same threat.</p>
+                <p className="mt-1 shrink-0 text-[9px] leading-4 text-[#b6c0b3]">Allocate exactly {availableMitigationEffort} points across targets with correctly identified vulnerabilities. Each attack is compared only with the mitigation assigned to its specific component or boundary.</p>
               </>
             )}
           </div>

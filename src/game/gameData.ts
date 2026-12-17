@@ -9,7 +9,6 @@ export type AssetId = (typeof assets)[number]['id']
 
 export const trustBoundaries = [
   { id: 'customer-checkout', name: 'Customer ↔ checkout', detail: 'Customer-facing self-checkout terminals connect to the store POS network.', description: 'Customer-facing self-checkout terminals connect to the store POS network. Consider whether customer requests are distinguished from staff actions and whether important actions can be traced later.' },
-  { id: 'payment-provider', name: 'Checkout ↔ payment provider', detail: 'Card authorization leaves the supermarket network for an external payment processor.', description: 'Card authorization leaves the supermarket network for an external payment processor. Consider how the outside processor is verified and how messages are protected in transit.' },
   { id: 'sensor-network', name: 'Sensor network ↔ cold-chain control', detail: 'Wireless refrigerator sensors report into the control service.', description: 'Wireless refrigerator sensors report into the control service. Consider how the service verifies sensor identity and whether an outage could delay temperature alerts.' },
   { id: 'store-cloud', name: 'Store ↔ head office', detail: 'Stock and loyalty data move between store systems and the head-office network.', description: 'Stock and loyalty data move between store systems and the head-office network. Consider whether incoming updates can be trusted and which services need access to customer data.' },
 ] as const
@@ -21,7 +20,6 @@ export type BoundaryLine = { start: DiagramPoint; end: DiagramPoint }
 
 export const boundaryDrawingZones: Record<BoundaryId, { x: number; y: number; width: number; height: number }> = {
   'customer-checkout': { x: 180, y: 255, width: 75, height: 90 },
-  'payment-provider': { x: 610, y: 135, width: 105, height: 100 },
   'sensor-network': { x: 325, y: 85, width: 100, height: 90 },
   'store-cloud': { x: 680, y: 340, width: 80, height: 90 },
 }
@@ -58,6 +56,7 @@ export const vulnerabilities = [
     file: '01_checkout.pdf',
     assetId: 'checkout',
     boundaryId: 'customer-checkout',
+    mitigationTargetId: 'checkout',
     name: 'Unverified checkout commands',
     category: 'Tampering',
     severity: 'High',
@@ -71,9 +70,10 @@ export const vulnerabilities = [
     file: '02_checkout_audit.pdf',
     assetId: 'checkout',
     boundaryId: 'customer-checkout',
+    mitigationTargetId: 'checkout',
     name: 'Incomplete transaction audit trail',
     category: 'Repudiation',
-    severity: 'Medium',
+    severity: 'Low',
     summary: 'The register does not consistently record who approved a refund or price override, making disputed transactions difficult to investigate.',
     mitigationContext: 'Consider what records would help a reviewer reconstruct a sensitive transaction and who approved it.',
     attackName: 'Refund repudiation',
@@ -84,6 +84,7 @@ export const vulnerabilities = [
     file: '03_cold_chain.pdf',
     assetId: 'cold-chain',
     boundaryId: 'sensor-network',
+    mitigationTargetId: 'cold-chain',
     name: 'Unauthenticated temperature sensors',
     category: 'Spoofing',
     severity: 'High',
@@ -97,6 +98,7 @@ export const vulnerabilities = [
     file: '04_cold_chain_availability.pdf',
     assetId: 'cold-chain',
     boundaryId: 'sensor-network',
+    mitigationTargetId: 'sensor-network',
     name: 'Single-path temperature alerts',
     category: 'Denial of service',
     severity: 'High',
@@ -110,6 +112,7 @@ export const vulnerabilities = [
     file: '05_stock_orders.pdf',
     assetId: 'inventory',
     boundaryId: 'store-cloud',
+    mitigationTargetId: 'inventory',
     name: 'Unvalidated supplier updates',
     category: 'Tampering',
     severity: 'Medium',
@@ -123,6 +126,7 @@ export const vulnerabilities = [
     file: '06_supplier_identity.pdf',
     assetId: 'inventory',
     boundaryId: 'store-cloud',
+    mitigationTargetId: 'store-cloud',
     name: 'Unverified supplier identity',
     category: 'Spoofing',
     severity: 'High',
@@ -136,6 +140,7 @@ export const vulnerabilities = [
     file: '07_loyalty_records.pdf',
     assetId: 'loyalty',
     boundaryId: 'store-cloud',
+    mitigationTargetId: 'loyalty',
     name: 'Overexposed loyalty records',
     category: 'Information disclosure',
     severity: 'High',
@@ -149,6 +154,7 @@ export const vulnerabilities = [
     file: '08_loyalty_privileges.pdf',
     assetId: 'loyalty',
     boundaryId: 'store-cloud',
+    mitigationTargetId: 'loyalty',
     name: 'Over-privileged loyalty integration',
     category: 'Elevation of privilege',
     severity: 'High',
@@ -164,13 +170,13 @@ export type ThreatSeverity = 'Low' | 'Medium' | 'High'
 
 export function getThreatMultiplier(severity: ThreatSeverity) {
   switch (severity) {
-    case 'Low': return 1.5
-    case 'Medium': return 2
-    case 'High': return 3
+    case 'Low': return 1
+    case 'Medium': return 1.5
+    case 'High': return 2
   }
 }
 
-export type StrideFinding = {
+export type StrideVulnerabilities = {
   id: StrideTargetId
   targetId: StrideTargetId
   categories: StrideCategory[]
@@ -200,7 +206,6 @@ const strideHints: Record<StrideTargetId, string> = {
   inventory: 'Look at supplier updates: how can the store verify their origin and check the quantities they contain?',
   loyalty: 'Consider which services need member data and whether shared integrations have more access than their routine work requires.',
   'customer-checkout': 'Check who can send instructions across this connection and how important actions are recorded.',
-  'payment-provider': 'Think about how each side verifies the other and how messages are protected while crossing the network.',
   'sensor-network': 'Consider how the control service recognizes a sensor and whether alerts have another route to staff.',
   'store-cloud': 'Look at incoming partner data: how can it be checked, and which systems really need access to customer records?',
 }
@@ -210,15 +215,20 @@ export function getStrideHint(targetId: StrideTargetId) {
 }
 
 export const strideHintEffortCost = 5
+export const strideRedoEffortCost = 5
 
-export function getStrideHintCost(targetId: StrideTargetId) {
-  return assets.slice(0, 2).some(({ id }) => id === targetId) ? 0 : strideHintEffortCost
+export function getStrideHintCost(revealedHintCount: number) {
+  return revealedHintCount < 2 ? 0 : strideHintEffortCost
 }
 
 export function getExpectedThreatCategories(targetId: StrideTargetId): StrideCategory[] {
   return [...new Set(vulnerabilities
     .filter(({ assetId, boundaryId }) => assetId === targetId || boundaryId === targetId)
     .map(({ category }) => category))]
+}
+
+export function getExpectedVulnerabilityCount(targetId: StrideTargetId) {
+  return vulnerabilities.filter(({ assetId, boundaryId }) => assetId === targetId || boundaryId === targetId).length
 }
 
 export function getAccuratelyAssessedTargets(assessments: Partial<Record<string, 'threat' | 'clear'>>) {
@@ -234,7 +244,7 @@ export function getAccuratelyAssessedTargets(assessments: Partial<Record<string,
     .map(({ id }) => id))
 }
 
-export function getDetectedFindings(assessments: Partial<Record<string, 'threat' | 'clear'>>): StrideFinding[] {
+export function getDetectedVulnerabilities(assessments: Partial<Record<string, 'threat' | 'clear'>>): StrideVulnerabilities[] {
   const accuratelyAssessedTargets = getAccuratelyAssessedTargets(assessments)
   return strideTargets.flatMap(({ id: targetId }) => {
     if (!accuratelyAssessedTargets.has(targetId)) return []
@@ -253,15 +263,12 @@ export function getDetectedFindings(assessments: Partial<Record<string, 'threat'
   })
 }
 
-export function getUndetectedMitigationAwards(
-  identifiedFindings: readonly VulnerabilityId[],
-  mitigationPoints: Partial<Record<VulnerabilityId, number>>,
-  attackedAssets: ReadonlySet<AssetId>,
+export function getMitigationTargets(
+  confirmedTargets: readonly StrideTargetId[],
+  assessments: Partial<Record<string, 'threat' | 'clear'>>,
 ) {
-  return vulnerabilities.flatMap(({ id, assetId }) => {
-    const points = mitigationPoints[id] ?? 0
-    return identifiedFindings.includes(id) && points > 0 && !attackedAssets.has(assetId)
-      ? [{ vulnerabilityId: id, pointsAwarded: points * 0.75 }]
-      : []
-  })
+  const confirmedTargetIds = new Set(confirmedTargets)
+  return getDetectedVulnerabilities(assessments)
+    .filter(({ targetId, vulnerabilityIds }) => confirmedTargetIds.has(targetId) && vulnerabilityIds.length > 0)
+    .map(({ targetId }) => targetId)
 }

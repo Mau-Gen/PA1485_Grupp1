@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useGame } from '../game/useGame'
-import { assets, maxAttackSelections, minimumAttackEffort, redEffortBudget, vulnerabilities, type VulnerabilityId } from '../game/gameData'
+import { assets, maxAttackSelections, minimumAttackEffort, redEffortBudget, strideTargets, vulnerabilities, type VulnerabilityId } from '../game/gameData'
 
 type DesktopWindow = 'terminal' | VulnerabilityId
 
@@ -72,21 +72,26 @@ export default function RedView() {
         response = ['Asset not found in discovery results. Run "ping" and scan a discovered IP or hostname.']
       } else {
         const found = discoverVulnerabilities(asset.id)
-        const findings = found.map((id) => {
-          const finding = vulnerabilities.find(({ id: vulnerabilityId }) => vulnerabilityId === id)
-          return `${id}  ${finding?.name}  [${finding?.severity}]`
+        const foundVulnerabilities = found.map((id) => {
+          const vulnerability = vulnerabilities.find(({ id: vulnerabilityId }) => vulnerabilityId === id)
+          const mitigationTarget = vulnerability && strideTargets.find(({ id: targetId }) => targetId === vulnerability.mitigationTargetId)
+          return `${id}  ${vulnerability?.name}  TARGET: ${mitigationTarget?.name}`
         })
-        response = [`Scan complete: ${asset.host} (${asset.address}).`, ...findings, 'Open the unlocked catalogue file or use "inspect <VULN-ID>".']
+        response = [`Scan complete: ${asset.host} (${asset.address}).`, ...foundVulnerabilities, 'Open the unlocked catalogue file or use "inspect <VULN-ID>".']
       }
     } else if (action === 'list') {
-      const findings = vulnerabilities.filter(({ id }) => game.discoveredVulnerabilities.includes(id))
-      response = findings.length
-        ? findings.map(({ id, name, category, attackName }) => `${id}  ${name}  ${category}  [${attackName}]`)
+      const foundVulnerabilities = vulnerabilities.filter(({ id }) => game.discoveredVulnerabilities.includes(id))
+      response = foundVulnerabilities.length
+        ? foundVulnerabilities.map(({ id, name, category, attackName, mitigationTargetId }) => {
+          const mitigationTarget = strideTargets.find(({ id: targetId }) => targetId === mitigationTargetId)
+          return `${id}  ${name}  ${category}  [${attackName}]  TARGET: ${mitigationTarget?.name}`
+        })
         : ['No vulnerabilities identified yet. Run "ping", then "scan <IP>" on a discovered asset.']
     } else if (action === 'inspect') {
       const targetAsset = item && assets.find(({ id }) => id === item.assetId)
+      const mitigationTarget = item && strideTargets.find(({ id }) => id === item.mitigationTargetId)
       response = item && game.discoveredVulnerabilities.includes(item.id)
-        ? [`${item.id} / ${item.category} / ${item.severity}`, `Asset: ${targetAsset?.host} (${targetAsset?.address})`, item.summary, `Attack option: ${item.attackName}`, item.attackDescription]
+        ? [`${item.id} / ${item.category}`, `Asset: ${targetAsset?.host} (${targetAsset?.address})`, `Mitigation target: ${mitigationTarget?.name}`, item.summary, `Attack option: ${item.attackName}`, item.attackDescription]
         : ['Finding not identified. Run "ping", then "scan" its asset before inspecting it.']
     } else if (action === 'select') {
       if (!item) {
@@ -101,7 +106,8 @@ export default function RedView() {
         response = [`Selection limit reached: choose up to ${maxAttackSelections} briefings.`]
       } else {
         selectAttack(item.id)
-        response = [`${item.id} / ${item.attackName} added to the operation plan.`, `${game.selectedAttacks.length + 1} of ${maxAttackSelections} selections used.`]
+        const mitigationTarget = strideTargets.find(({ id }) => id === item.mitigationTargetId)
+        response = [`${item.id} / ${item.attackName} added to the operation plan.`, `Mitigation target: ${mitigationTarget?.name}.`, `${game.selectedAttacks.length + 1} of ${maxAttackSelections} selections used.`]
       }
     } else if (action === 'status') {
       response = [
@@ -288,12 +294,12 @@ export default function RedView() {
                         <p className="text-[10px] font-bold uppercase text-[#a72929]">Thremolia security assessment / confidential</p>
                         <h2 className="mt-2 text-lg font-black leading-tight sm:text-2xl">{currentBriefing.attackName}</h2>
                       </div>
-                      <span className="shrink-0 border-2 border-[#a72929] px-2 py-1 text-[10px] font-black text-[#a72929]">{currentBriefing.severity.toUpperCase()}</span>
                     </div>
                     <dl className="my-4 grid grid-cols-[5.5rem_1fr] gap-y-2 text-xs sm:text-sm">
                       <dt className="font-bold">REFERENCE</dt><dd>{currentBriefing.id}</dd>
                       <dt className="font-bold">STRIDE</dt><dd>{currentBriefing.category}</dd>
                       <dt className="font-bold">ASSET</dt><dd>{currentAsset?.name}</dd>
+                      <dt className="font-bold">MITIGATION</dt><dd>{strideTargets.find(({ id }) => id === currentBriefing.mitigationTargetId)?.name}</dd>
                       <dt className="font-bold">HOST</dt><dd>{currentAsset?.host} / {currentAsset?.address}</dd>
                     </dl>
                     <div className="border-l-4 border-[#a72929] bg-[#f2eee4] p-3 text-xs leading-5 sm:text-sm">

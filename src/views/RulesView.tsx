@@ -7,16 +7,16 @@ export default function RulesView() {
         <div className="space-y-6 text-slate-300">
           <section>
             <h2 className="text-xl font-bold text-white mb-2">Concept</h2>
-            <p>ThreMoLIA is a two-team threat-modeling exercise. Teams earn points by winning effort comparisons. Blue Team maps and assesses the system, then assigns mitigation effort to its components and trust boundaries. Red Team attacks selected findings in a local simulation.</p>
+            <p>ThreMoLIA is a two-team threat-modeling exercise. Teams earn points by winning effort comparisons. Blue Team maps the system and uses STRIDE to identify vulnerabilities. It then assigns mitigation effort separately to each correctly assessed component or trust boundary with vulnerabilities. Red Team attacks selected vulnerabilities in a local simulation.</p>
           </section>
           
           <section>
             <h2 className="text-xl font-bold text-blue-400 mb-2">Blue Team (Defence)</h2>
             <ul className="list-disc pl-5 space-y-1">
               <li>Read the Northstar Market company brief and place its checkout, cold-chain, stock, and loyalty components in the DFD.</li>
-              <li>Draw the trust boundaries at the customer, payment provider, sensor network, and head-office connections.</li>
-              <li>Assess all six STRIDE categories for every component and trust boundary. Clear is selected by default; confirm each target separately to reveal its findings. You may redo the STRIDE table once if risks are missed.</li>
-              <li>Blue starts with 200 mitigation effort points. Hints are free for the first two components (checkout and cold-chain); each hint for another component or a trust boundary costs 5 points. Review each correctly identified threat and assign mitigation effort to that finding’s attack option. A finding shown under both a component and boundary is allocated once.</li>
+              <li>Draw the trust boundaries at the customer, sensor network, and head-office connections.</li>
+              <li>Assess all six STRIDE categories for every component and trust boundary. Clear is selected by default; confirm each target separately. A correct assessment reveals that target’s associated vulnerabilities. You may redo the STRIDE table if needed.</li>
+              <li>Blue starts with 200 mitigation effort points. The first two hints are free and can be used on any unconfirmed component or trust boundary; each subsequent hint costs 5 points. Redoing one target costs 5 effort points; redo-all resets only confirmed targets with incorrect STRIDE assessments and costs 5 per target. Allocate mitigation once to each correctly assessed component or boundary with vulnerabilities. There can be up to seven separate target allocations.</li>
             </ul>
           </section>
 
@@ -25,7 +25,7 @@ export default function RulesView() {
             <ul className="list-disc pl-5 space-y-1">
               <li>Discovers supermarket systems and scans every component before starting the attack phase.</li>
               <li>Selects up to three attack simulations and spends exactly 100 effort points across them. Each attack costs at least 1 point, reserving 1 for every later attack; the final attack spends the remainder.</li>
-              <li>The team with more points on that comparison wins the effort difference multiplied by threat severity: Low ×1.5, Medium ×2, or High ×3. Equal values award no points. Blue also earns 0.75 points per mitigation effort point on an identified finding whose component Red did not attack.</li>
+              <li>The team with more points on that comparison wins, with the effort difference adjusted by a hidden severity multiplier. Equal values award no points. Each attack uses only the mitigation allocation assigned to its component or boundary.</li>
             </ul>
           </section>
         </div>

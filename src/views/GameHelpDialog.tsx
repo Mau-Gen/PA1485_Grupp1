@@ -20,8 +20,8 @@ export default function GameHelpDialog({ onClose }: GameHelpDialogProps) {
             <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-5 text-[#d0d8ce]">
               <li>Use each component brief to place the matching system on the data-flow diagram.</li>
               <li>Draw each trust boundary in its assigned area.</li>
-              <li>Review the STRIDE questions for every component and boundary. Confirm each target to reveal its findings.</li>
-              <li>Review each correctly identified threat and allocate effort to its attack option. Each threat appears once, even if it is associated with both a component and a boundary. Spend all available mitigation effort (200 points before hint costs) before handing over to Red.</li>
+              <li>Review the STRIDE questions for every component and boundary. Confirm each target to reveal its associated vulnerabilities when the assessment is correct.</li>
+              <li>Allocate effort once to each correctly assessed component or boundary with vulnerabilities. Redoing one target costs 5 effort points; redo-all resets only confirmed targets with incorrect STRIDE assessments and costs 5 per target. Spend all remaining mitigation effort before handing over to Red.</li>
             </ol>
           </section>
 
@@ -31,16 +31,15 @@ export default function GameHelpDialog({ onClose }: GameHelpDialogProps) {
               <li>Run <code className="text-[#f0dca8]">ping</code> to discover systems, then scan every component.</li>
               <li>Review the unlocked finding briefings and select up to three attacks.</li>
               <li>Start the attack phase and divide 100 effort points across the selected simulations.</li>
-              <li>Each attack is compared directly with Blue’s mitigation effort for that same finding.</li>
+              <li>Each attack is compared with the single mitigation allocation assigned to that vulnerability’s component or boundary.</li>
             </ol>
           </section>
 
           <section className="border border-[#58685f] bg-[#17231f] p-4 sm:col-span-2">
             <h3 className="text-base font-bold text-[#f0dca8]">Scoring, hints &amp; terms</h3>
             <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-5 text-[#d0d8ce]">
-              <li>The winning team scores the effort difference multiplied by severity: Low ×1.5, Medium ×2, or High ×3. A tie awards no points.</li>
-              <li>Blue earns 0.75 points per mitigation effort point on an identified finding when Red does not attack its component.</li>
-              <li>Each target’s STRIDE hint is available once. Some hints cost 5 mitigation effort points.</li>
+              <li>The winning team scores the effort difference adjusted by a hidden severity multiplier. A tie awards no points.</li>
+              <li>Each target’s STRIDE hint is available once. The first two hints are free on any targets; each subsequent hint costs 5 mitigation effort points.</li>
               <li>A component is a system or service in the diagram. A trust boundary marks where data crosses between systems or levels of trust.</li>
             </ul>
           </section>
