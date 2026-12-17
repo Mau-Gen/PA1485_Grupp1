@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useGame } from '../game/useGame'
-import { assets, maxAttackSelections, minimumAttackEffort, redEffortBudget, strideTargets, vulnerabilities, type VulnerabilityId } from '../game/gameData'
+import { assets, maxAttackSelections, minimumAttackEffort, redEffortBudget, strideTargets, vulnerabilities, type StrideTargetId } from '../game/gameData'
 
-type DesktopWindow = 'terminal' | VulnerabilityId
+type DesktopWindow = 'terminal' | StrideTargetId
 
 const redTutorialPreferenceKey = 'thremolia-red-tutorial-disabled'
 
@@ -15,10 +15,18 @@ export default function RedView() {
   const [lines, setLines] = useState([
     'THREMOLIA RED TEAM WORKSTATION  v1.4',
     'Isolated training environment. No external systems are contacted.',
-    'Preparation: ping, scan every host, list, inspect <id>, select <id>. Attack: attack <id> <points>. Share 100 effort across all attacks.',
+    'Preparation: ping, scan every host, list, inspect <target>, select <target>. Attack: attack <target> <points>. Share 100 effort across all attacks.',
   ])
   const terminalOutputRef = useRef<HTMLDivElement>(null)
   const { game, discoverAssets, discoverVulnerabilities, selectAttack, beginAttackPhase, resolveAttack } = useGame()
+  const attackTargets = strideTargets.map((target) => ({
+    ...target,
+    vulnerabilities: vulnerabilities.filter(({ mitigationTargetId }) => mitigationTargetId === target.id),
+  })).filter(({ vulnerabilities: targetVulnerabilities }) => targetVulnerabilities.length > 0)
+  const selectedAttackTargetIds = game.selectedAttacks.flatMap((id) => {
+    const vulnerability = vulnerabilities.find(({ id: vulnerabilityId }) => vulnerabilityId === id)
+    return vulnerability ? [vulnerability.mitigationTargetId] : []
+  })
   const spentAttackEffort = game.attackResults.reduce((sum, result) => sum + result.attackPoints, 0)
   const pendingAttacks = game.selectedAttacks.length - game.attackResults.length
   const scannedAssetCount = assets.filter(({ id }) => vulnerabilities
@@ -43,12 +51,13 @@ export default function RedView() {
     const [verb, ...args] = input.split(/\s+/)
     const action = verb.toLowerCase()
     const reference = args[0]?.toUpperCase()
-    const item = vulnerabilities.find((vulnerability) => vulnerability.id === reference)
+    const target = strideTargets.find(({ id }) => id.toUpperCase() === reference)
+    const targetOptions = attackTargets.find(({ id }) => id === target?.id)
     const asset = assets.find(({ address, host }) => address === reference || host.toUpperCase() === reference)
     let response: string[]
 
     if (action === 'help') {
-      response = ['ping | assets | scan every host | list | inspect <VULN-ID> | select <VULN-ID>', 'status | phase attack | attack <VULN-ID> <POINTS: 1 to available>']
+      response = ['ping | assets | scan every host | list | inspect <TARGET-ID> | select <TARGET-ID>', 'status | phase attack | attack <TARGET-ID> <POINTS: 1 to available>']
     } else if (action === 'ping') {
       if (game.phase !== 'preparation') {
         response = ['Asset discovery is only available during preparation.']
@@ -77,37 +86,51 @@ export default function RedView() {
           const mitigationTarget = vulnerability && strideTargets.find(({ id: targetId }) => targetId === vulnerability.mitigationTargetId)
           return `${id}  ${vulnerability?.name}  TARGET: ${mitigationTarget?.name}`
         })
-        response = [`Scan complete: ${asset.host} (${asset.address}).`, ...foundVulnerabilities, 'Open the unlocked catalogue file or use "inspect <VULN-ID>".']
+        response = [`Scan complete: ${asset.host} (${asset.address}).`, ...foundVulnerabilities, 'Open the unlocked target card or use "list" to review targets.']
       }
     } else if (action === 'list') {
-      const foundVulnerabilities = vulnerabilities.filter(({ id }) => game.discoveredVulnerabilities.includes(id))
-      response = foundVulnerabilities.length
-        ? foundVulnerabilities.map(({ id, name, category, attackName, mitigationTargetId }) => {
-          const mitigationTarget = strideTargets.find(({ id: targetId }) => targetId === mitigationTargetId)
-          return `${id}  ${name}  ${category}  [${attackName}]  TARGET: ${mitigationTarget?.name}`
+      const foundTargets = attackTargets.filter(({ vulnerabilities: targetVulnerabilities }) => {
+        return targetVulnerabilities.every(({ id }) => game.discoveredVulnerabilities.includes(id))
+      })
+      response = foundTargets.length
+        ? foundTargets.map(({ id, name, vulnerabilities: targetVulnerabilities }) => {
+          return `${id}  ${name}  [${targetVulnerabilities.map(({ id: vulnerabilityId, attackName }) => `${vulnerabilityId}: ${attackName}`).join('; ')}]`
         })
         : ['No vulnerabilities identified yet. Run "ping", then "scan <IP>" on a discovered asset.']
     } else if (action === 'inspect') {
-      const targetAsset = item && assets.find(({ id }) => id === item.assetId)
-      const mitigationTarget = item && strideTargets.find(({ id }) => id === item.mitigationTargetId)
-      response = item && game.discoveredVulnerabilities.includes(item.id)
-        ? [`${item.id} / ${item.category}`, `Asset: ${targetAsset?.host} (${targetAsset?.address})`, `Mitigation target: ${mitigationTarget?.name}`, item.summary, `Attack option: ${item.attackName}`, item.attackDescription]
-        : ['Finding not identified. Run "ping", then "scan" its asset before inspecting it.']
+      response = targetOptions && targetOptions.vulnerabilities.every(({ id }) => game.discoveredVulnerabilities.includes(id))
+        ? [
+          `${targetOptions.id} / ${targetOptions.name}`,
+          ...targetOptions.vulnerabilities.flatMap((vulnerability) => [
+            `${vulnerability.id} / ${vulnerability.category}: ${vulnerability.attackName}`,
+            vulnerability.summary,
+            vulnerability.attackDescription,
+          ]),
+        ]
+        : ['Target not identified. Run "ping", then scan its component before inspecting it.']
     } else if (action === 'select') {
-      if (!item) {
-        response = ['Finding not found. Use "list" to see identified vulnerability IDs.']
-      } else if (!game.discoveredVulnerabilities.includes(item.id)) {
-        response = ['Finding not identified yet. Run "ping" and scan its asset before selecting it.']
+      if (args.length > 1) {
+        response = ['Select a target only. Every target has one attack option, even when it has multiple associated findings.']
+      } else if (!targetOptions) {
+        response = ['Target not found. Use "list" to see identified attack targets.']
+      } else if (!targetOptions.vulnerabilities.every(({ id }) => game.discoveredVulnerabilities.includes(id))) {
+        response = ['Target not identified yet. Run "ping" and scan its component before selecting it.']
       } else if (game.phase !== 'preparation') {
         response = ['Selection is locked after the preparation phase.']
-      } else if (game.selectedAttacks.includes(item.id)) {
-        response = [`${item.id} is already selected.`]
+      } else if (selectedAttackTargetIds.includes(targetOptions.id)) {
+        response = [`${targetOptions.name} is already selected. Choose a different target.`]
       } else if (game.selectedAttacks.length >= maxAttackSelections) {
-        response = [`Selection limit reached: choose up to ${maxAttackSelections} briefings.`]
+        response = [`Selection limit reached: choose up to ${maxAttackSelections} distinct targets.`]
       } else {
-        selectAttack(item.id)
-        const mitigationTarget = strideTargets.find(({ id }) => id === item.mitigationTargetId)
-        response = [`${item.id} / ${item.attackName} added to the operation plan.`, `Mitigation target: ${mitigationTarget?.name}.`, `${game.selectedAttacks.length + 1} of ${maxAttackSelections} selections used.`]
+        const selectedVulnerability = targetOptions.vulnerabilities[0]
+        if (selectedVulnerability && selectAttack(selectedVulnerability.id)) {
+          response = [
+            `${targetOptions.name} added as one target-based attack option.`,
+            `${game.selectedAttacks.length + 1} of ${maxAttackSelections} target selections used.`,
+          ]
+        } else {
+          response = ['The target could not be added in the current game state.']
+        }
       }
     } else if (action === 'status') {
       response = [
@@ -115,7 +138,7 @@ export default function RedView() {
         `Assets discovered: ${game.discoveredAssets.length}`,
         `Vulnerabilities identified: ${game.discoveredVulnerabilities.length}`,
         `Components scanned: ${scannedAssetCount} / ${assets.length}`,
-        `Selected attacks: ${game.selectedAttacks.length ? game.selectedAttacks.join(', ') : 'none'}`,
+        `Selected targets: ${selectedAttackTargetIds.length ? selectedAttackTargetIds.join(', ') : 'none'}`,
         `Attacks simulated: ${game.attackResults.length}`,
         `Attack effort spent: ${spentAttackEffort} / ${redEffortBudget}`,
         `Effort available for this attack: ${maxAttackPoints}`,
@@ -126,24 +149,28 @@ export default function RedView() {
       } else if (!allAssetsScanned) {
         response = [`Scan every component first (${scannedAssetCount}/${assets.length} scanned).`]
       } else if (beginAttackPhase()) {
-        response = ['Attack phase started. Use "attack <ID> <POINTS>" to run each local simulation.']
+        response = ['Attack phase started. Use "attack <TARGET-ID> <POINTS>" to run each local simulation.']
       } else {
         response = ['The attack phase cannot start in the current game state.']
       }
     } else if (action === 'attack') {
       if (game.phase !== 'attack') {
         response = ['Start the attack phase first with "phase attack".']
-      } else if (!item || !game.selectedAttacks.includes(item.id)) {
-        response = ['That ID is not in the operation plan. Use "status" to review your selections.']
+      } else if (!targetOptions || !selectedAttackTargetIds.includes(targetOptions.id)) {
+        response = ['That target is not in the operation plan. Use "status" to review your selections.']
       } else {
+        const selectedVulnerabilityId = game.selectedAttacks.find((id) => {
+          return vulnerabilities.find(({ id: vulnerabilityId }) => vulnerabilityId === id)?.mitigationTargetId === targetOptions.id
+        })
         const attackPoints = Number(args[1])
         const result = args[1] !== undefined && Number.isInteger(attackPoints)
           && attackPoints >= minAttackPoints && attackPoints <= maxAttackPoints
-          ? resolveAttack(item.id, attackPoints)
+          && selectedVulnerabilityId
+          ? resolveAttack(selectedVulnerabilityId, attackPoints)
           : null
         response = result
           ? ['Attack simulation recorded. Outcome is withheld until the round report.', 'Local simulation complete. No external system was contacted.']
-          : [`Use "attack ${item.id} <POINTS>" with ${minAttackPoints} to ${maxAttackPoints} points available for this attack. Spend all remaining effort on the final attack. The attack may already have been simulated.`]
+          : [`Use "attack ${targetOptions.id} <POINTS>" with ${minAttackPoints} to ${maxAttackPoints} points available for this attack. Spend all remaining effort on the final attack. The target may already have been simulated.`]
       }
     } else {
       response = ['Unknown command. Type "help" for the command list.']
@@ -158,9 +185,15 @@ export default function RedView() {
     setTutorialOpen(false)
   }
 
-  const currentBriefing = vulnerabilities.find(({ id }) => id === activeWindow)
-  const currentAsset = currentBriefing && assets.find(({ id }) => id === currentBriefing.assetId)
-  const activeTitle = activeWindow === 'terminal' ? 'REDTEAM.EXE - Command Terminal' : currentBriefing?.file
+  const currentTarget = activeWindow === 'terminal' ? undefined : strideTargets.find(({ id }) => id === activeWindow)
+  const currentTargetOptions = attackTargets.find(({ id }) => id === currentTarget?.id)
+  const currentAsset = currentTargetOptions && assets.find(({ id }) => id === currentTargetOptions.vulnerabilities[0]?.assetId)
+  const selectedAttackForTarget = currentTargetOptions && game.selectedAttacks.find((id) => {
+    return vulnerabilities.find(({ id: vulnerabilityId }) => vulnerabilityId === id)?.mitigationTargetId === currentTargetOptions.id
+  })
+  const activeTitle = activeWindow === 'terminal'
+    ? 'REDTEAM.EXE - Command Terminal'
+    : `${currentTarget?.name ?? 'TARGET'} - ATTACK OPTIONS`
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#087e78] font-mono text-sm text-white selection:bg-[#f5d547] selection:text-[#171717]">
@@ -176,11 +209,11 @@ export default function RedView() {
             </div>
             <div className="mt-3 border-b border-[#777] pb-3">
               <p className="text-[9px] font-bold tracking-[0.1em] text-[#101e55]">WHAT TO DO</p>
-              <p className="mt-1 text-xs leading-5">Use the terminal to discover assets, scan them for findings, inspect the results, and add attack options to your plan.</p>
+              <p className="mt-1 text-xs leading-5">Use the terminal to discover assets, scan them for findings, inspect target briefings, and add distinct targets to your plan.</p>
             </div>
             <div className="mt-3">
               <p className="text-[9px] font-bold tracking-[0.1em] text-[#101e55]">GOOD TO KNOW</p>
-              <p className="mt-1 text-xs leading-5">This is a local simulation. You can select up to three attack options and must spend the available effort across them before the round ends.</p>
+              <p className="mt-1 text-xs leading-5">This is a local simulation. You can select up to three distinct target-based attack options and must spend the available effort across them before the round ends.</p>
             </div>
             <div className="mt-4 flex flex-wrap justify-between gap-2">
               <button type="button" onClick={disableTutorial} className="border-2 border-t-white border-l-white border-b-[#555] border-r-[#555] bg-[#c6c6c6] px-3 py-2 text-[10px] font-bold hover:bg-[#dedede]">DISABLE FUTURE TUTORIALS</button>
@@ -205,22 +238,22 @@ export default function RedView() {
 
         <main className="relative min-h-0 flex-1 overflow-hidden p-2 sm:p-3">
           <div className="grid w-full grid-cols-2 gap-1 sm:w-40 sm:grid-cols-2 sm:gap-1">
-            {vulnerabilities.map((vulnerability) => {
-              const discovered = game.discoveredVulnerabilities.includes(vulnerability.id)
+            {attackTargets.map((targetOption) => {
+              const discovered = targetOption.vulnerabilities.every(({ id }) => game.discoveredVulnerabilities.includes(id))
               return (
                 <button
-                  key={vulnerability.id}
+                  key={targetOption.id}
                   type="button"
-                  onClick={() => setActiveWindow(vulnerability.id)}
+                  onClick={() => setActiveWindow(targetOption.id)}
                   disabled={!discovered}
                   className={`group flex min-h-12 items-center gap-2 border border-transparent p-1 text-left text-[9px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:min-h-16 sm:flex-col sm:justify-center sm:gap-1 sm:p-1 sm:text-center ${discovered ? 'hover:border-red-300 hover:bg-[#ffffff1c]' : 'opacity-50'}`}
-                  aria-label={discovered ? `Open attack option ${vulnerability.file}: ${vulnerability.attackName}` : `Locked file ${vulnerability.file}`}
+                  aria-label={discovered ? `Open ${targetOption.kind.toLowerCase()} attack target ${targetOption.name}` : `Locked ${targetOption.name} attack target`}
                 >
                   <span className={`relative flex h-9 w-8 shrink-0 items-center justify-center border-2 border-[#e5e5e5] bg-[#fffdf0] text-[8px] font-black text-[#303030] shadow-[2px_2px_0_#003f3c] sm:h-11 sm:w-9 ${discovered ? '' : 'grayscale'}`}>
-                    <span className="absolute inset-x-0 top-0.5 border-y border-[#cc5555] py-0.5 text-center text-[7px] text-[#a72929]">PDF</span>
+                    <span className="absolute inset-x-0 top-0.5 border-y border-[#cc5555] py-0.5 text-center text-[7px] text-[#a72929]">{targetOption.kind === 'BOUNDARY' ? 'ZONE' : 'HOST'}</span>
                     <span className="mt-3 text-[7px] text-[#555]">{discovered ? 'OPEN' : 'LOCK'}</span>
                   </span>
-                  <span className="break-all leading-3 drop-shadow">{vulnerability.file}</span>
+                  <span className="break-all leading-3 drop-shadow">{targetOption.name}</span>
                 </button>
               )
             })}
@@ -251,7 +284,7 @@ export default function RedView() {
                 <div className="flex min-h-0 flex-1 flex-col border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#101010] p-3 text-[#a8f5a1]">
                   <div className="mb-2 flex shrink-0 items-center justify-between border-b border-[#315238] pb-2 text-[10px] text-[#a1cfa0]">
                     <span>{game.phase === 'preparation' ? 'ATTACK CATALOGUE' : 'ATTACK EXECUTION'}</span>
-                    <span>{game.selectedAttacks.length}/{maxAttackSelections} OPTIONS</span>
+                    <span>{game.selectedAttacks.length}/{maxAttackSelections} TARGETS</span>
                   </div>
                   <div ref={terminalOutputRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto text-xs leading-5" aria-live="polite">
                     {lines.map((line, index) => <p key={`${index}-${line}`} className={line.startsWith('red@') ? 'text-[#fff3bc]' : ''}>{line}</p>)}
@@ -273,7 +306,7 @@ export default function RedView() {
                     <button
                       type="button"
                       onClick={() => {
-                        if (beginAttackPhase()) setLines((current) => [...current, 'Attack phase started. Use "attack <VULN-ID>" to simulate each selected option.'])
+                        if (beginAttackPhase()) setLines((current) => [...current, 'Attack phase started. Use "attack <TARGET-ID> <POINTS>" to simulate each selected target.'])
                       }}
                       disabled={game.selectedAttacks.length === 0 || !allAssetsScanned}
                       className="mt-2 self-start border border-[#dfb7a9] px-3 py-1.5 text-[10px] font-bold text-[#ffe1d4] enabled:hover:bg-[#4a2925] disabled:opacity-40"
@@ -286,45 +319,51 @@ export default function RedView() {
                   )}
                   {game.phase === 'attack' && <p className="mt-2 shrink-0 border-t border-[#315238] pt-2 text-[10px] text-[#ffe1d4]">{pendingAttacks} attacks left · {spentAttackEffort}/{redEffortBudget} effort used · {minAttackPoints}–{maxAttackPoints} points on this attack. Spend all remaining effort on the final attack.</p>}
                 </div>
-              ) : currentBriefing ? (
+              ) : currentTargetOptions ? (
                 <article className="min-h-0 flex-1 overflow-y-auto border-2 border-t-[#777] border-l-[#777] border-b-white border-r-white bg-[#fffdf5] p-3 sm:p-4">
                   <div className="mx-auto max-w-2xl">
                     <div className="flex items-start justify-between gap-4 border-b-2 border-[#303030] pb-3">
                       <div>
-                        <p className="text-[10px] font-bold uppercase text-[#a72929]">Thremolia security assessment / confidential</p>
-                        <h2 className="mt-2 text-lg font-black leading-tight sm:text-2xl">{currentBriefing.attackName}</h2>
+                        <p className="text-[10px] font-bold uppercase text-[#a72929]">Thremolia attack target / confidential</p>
+                        <h2 className="mt-2 text-lg font-black leading-tight sm:text-2xl">{currentTargetOptions.name}</h2>
                       </div>
                     </div>
                     <dl className="my-4 grid grid-cols-[5.5rem_1fr] gap-y-2 text-xs sm:text-sm">
-                      <dt className="font-bold">REFERENCE</dt><dd>{currentBriefing.id}</dd>
-                      <dt className="font-bold">STRIDE</dt><dd>{currentBriefing.category}</dd>
+                      <dt className="font-bold">TARGET ID</dt><dd>{currentTargetOptions.id}</dd>
+                      <dt className="font-bold">TARGET TYPE</dt><dd>{currentTargetOptions.kind}</dd>
                       <dt className="font-bold">ASSET</dt><dd>{currentAsset?.name}</dd>
-                      <dt className="font-bold">MITIGATION</dt><dd>{strideTargets.find(({ id }) => id === currentBriefing.mitigationTargetId)?.name}</dd>
+                      <dt className="font-bold">MITIGATION</dt><dd>{currentTargetOptions.name}</dd>
                       <dt className="font-bold">HOST</dt><dd>{currentAsset?.host} / {currentAsset?.address}</dd>
                     </dl>
-                    <div className="border-l-4 border-[#a72929] bg-[#f2eee4] p-3 text-xs leading-5 sm:text-sm">
-                      <h3 className="mb-1 font-bold">VULNERABILITY</h3>
-                      <p>{currentBriefing.summary}</p>
-                    </div>
-                    <div className="mt-4">
-                      <h3 className="text-xs font-bold uppercase">Attack option</h3>
-                      <p className="mt-1 text-xs leading-5 text-[#444] sm:text-sm">{currentBriefing.attackDescription}</p>
-                    </div>
                     <p className="mt-4 text-[10px] font-bold uppercase text-[#a72929]">
-                      {game.selectedAttacks.includes(currentBriefing.id) ? 'IN ATTACK PLAN' : game.phase === 'preparation' ? 'READY TO ADD TO ATTACK PLAN' : 'ATTACK PLAN LOCKED'}
+                      {selectedAttackForTarget ? 'TARGET IN ATTACK PLAN' : game.phase === 'preparation' ? 'ONE ATTACK OPTION FOR THIS TARGET' : 'ATTACK PLAN LOCKED'}
                     </p>
+                    <h3 className="mb-2 mt-4 text-xs font-bold uppercase">Associated vulnerability findings</h3>
+                    <div className="mt-2 space-y-3">
+                      {currentTargetOptions.vulnerabilities.map((vulnerability) => {
+                        return (
+                          <section key={vulnerability.id} className="border-l-4 border-[#a72929] bg-[#f2eee4] p-3 text-xs leading-5 sm:text-sm">
+                            <p className="text-[10px] font-bold uppercase text-[#a72929]">{vulnerability.id} · {vulnerability.category}</p>
+                            <h3 className="mt-1 font-bold">{vulnerability.attackName}</h3>
+                            <p className="mt-2">{vulnerability.summary}</p>
+                            <p className="mt-2 text-[#444]">{vulnerability.attackDescription}</p>
+                          </section>
+                        )
+                      })}
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
-                        if (selectAttack(currentBriefing.id)) {
-                          setLines((current) => [...current, `red@workstation:~$ select ${currentBriefing.id}`, `${currentBriefing.id} added to the attack plan.`, `${game.selectedAttacks.length + 1} of ${maxAttackSelections} selections used.`])
+                        const attackOption = currentTargetOptions.vulnerabilities[0]
+                        if (attackOption && selectAttack(attackOption.id)) {
+                          setLines((current) => [...current, `red@workstation:~$ select ${currentTargetOptions.id}`, `${currentTargetOptions.name} added as one target-based attack option.`, `${game.selectedAttacks.length + 1} of ${maxAttackSelections} target selections used.`])
                         }
                         setActiveWindow('terminal')
                       }}
-                      disabled={!game.discoveredVulnerabilities.includes(currentBriefing.id) || game.selectedAttacks.includes(currentBriefing.id) || game.phase !== 'preparation' || game.selectedAttacks.length >= maxAttackSelections}
+                      disabled={!currentTargetOptions.vulnerabilities.every(({ id }) => game.discoveredVulnerabilities.includes(id)) || Boolean(selectedAttackForTarget) || game.phase !== 'preparation' || game.selectedAttacks.length >= maxAttackSelections}
                       className="mt-5 border-2 border-t-white border-l-white border-b-[#555] border-r-[#555] bg-[#c6c6c6] px-3 py-2 text-xs font-bold enabled:hover:bg-[#dedede] disabled:opacity-50"
                     >
-                      {game.selectedAttacks.includes(currentBriefing.id) ? 'IN ATTACK PLAN' : game.phase === 'preparation' ? 'SELECT ATTACK OPTION' : 'ATTACK PLAN LOCKED'}
+                      {selectedAttackForTarget ? 'TARGET IN ATTACK PLAN' : game.phase === 'preparation' ? 'SELECT TARGET ATTACK' : 'ATTACK PLAN LOCKED'}
                     </button>
                   </div>
                 </article>
