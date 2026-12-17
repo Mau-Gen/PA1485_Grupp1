@@ -56,7 +56,7 @@ export const vulnerabilities = [
     file: '01_checkout.pdf',
     assetId: 'checkout',
     boundaryId: 'customer-checkout',
-    mitigationTargetId: 'checkout',
+    mitigationTargetId: 'customer-checkout',
     name: 'Unverified checkout commands',
     category: 'Tampering',
     severity: 'High',

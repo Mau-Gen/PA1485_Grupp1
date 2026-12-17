@@ -29,7 +29,7 @@ export default function GameHelpDialog({ onClose }: GameHelpDialogProps) {
             <h3 className="text-base font-bold text-[#e3a99a]">Red Team tutorial</h3>
             <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-5 text-[#d0d8ce]">
               <li>Run <code className="text-[#f0dca8]">ping</code> to discover systems, then scan every component.</li>
-              <li>Review the unlocked finding briefings and select up to three attacks.</li>
+              <li>Review the target briefings and select up to three distinct target-based attack options. Each target is one attack option, even if it has multiple associated vulnerability findings.</li>
               <li>Start the attack phase and divide 100 effort points across the selected simulations.</li>
               <li>Each attack is compared with the single mitigation allocation assigned to that vulnerability’s component or boundary.</li>
             </ol>

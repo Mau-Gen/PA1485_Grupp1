@@ -241,9 +241,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }
 
   function selectAttack(vulnerabilityId: VulnerabilityId) {
+    const vulnerability = vulnerabilities.find(({ id }) => id === vulnerabilityId)
+    const selectedTargetIds = game.selectedAttacks.flatMap((selectedId) => {
+      const selectedVulnerability = vulnerabilities.find(({ id }) => id === selectedId)
+      return selectedVulnerability ? [selectedVulnerability.mitigationTargetId] : []
+    })
     if (game.phase !== 'preparation' || game.stage !== 'red'
+      || !vulnerability
       || !game.discoveredVulnerabilities.includes(vulnerabilityId)
       || game.selectedAttacks.includes(vulnerabilityId)
+      || selectedTargetIds.includes(vulnerability.mitigationTargetId)
       || game.selectedAttacks.length >= maxAttackSelections) return false
     setGame({ ...game, selectedAttacks: [...game.selectedAttacks, vulnerabilityId] })
     return true
